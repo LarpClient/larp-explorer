@@ -1,6 +1,6 @@
 [package]
 name = "larp-explorer"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
@@ -13,9 +13,16 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 trash = "5.4.2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 windows-registry = "0.6"
 windows = { version = "0.62", features = [
+    "Media_MediaProperties",
+    "Media_Transcoding",
+    "Storage",
+    "Storage_FileProperties",
+    "Storage_Search",
+    "Storage_Streams",
+    "Win32_System_DataExchange",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
@@ -33,6 +40,10 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+aes-gcm = "0.11"
+argon2 = "0.6"
+getrandom = "0.4"
+qrcodegen = "1.8"
 
 [build-dependencies]
 winresource = "0.1.34"

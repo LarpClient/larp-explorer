@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Align2, Rect, Sense, Ui, pos2, vec2};
 
-use crate::{Action, App, Place, fsx, glass, theme};
+use crate::{Action, App, Place, Tool, fsx, glass, theme};
 
 const WIDTH: f32 = 252.0;
 
@@ -182,6 +182,33 @@ impl App {
                     chosen.push(Action::OpenWith(e.path.clone()));
                 }
             }
+            if let Some(e) = &single {
+                let ext = e.ext();
+                if !e.dir && item(ui, theme::REFRESH, "Konwertuj / na Discorda", "") {
+                    chosen.push(Action::Extra(Tool::Convert(e.path.clone())));
+                }
+                if e.dir && item(ui, theme::PIN, "Zamknij w sejfie z hasłem", "") {
+                    chosen.push(Action::Extra(Tool::Vault(e.path.clone(), false)));
+                }
+                if ext == crate::vault::EXT && item(ui, theme::OPEN, "Otwórz sejf", "") {
+                    chosen.push(Action::Extra(Tool::Vault(e.path.clone(), true)));
+                }
+            }
+            if item(ui, theme::LINK, "Wyślij na telefon (kod QR)", "") {
+                chosen.push(Action::Extra(Tool::Phone));
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.add_space(8.0);
+                if super::extras::dot(ui, None, false).on_hover_text("Bez etykiety").clicked() {
+                    chosen.push(Action::Label(None));
+                }
+                for (i, (name, color)) in super::extras::LABELS.iter().enumerate() {
+                    if super::extras::dot(ui, Some(*color), false).on_hover_text(*name).clicked() {
+                        chosen.push(Action::Label(Some(i as u8)));
+                    }
+                }
+            });
             if item(ui, theme::SHELF, "Dodaj na półkę", "Ctrl+Shift+A") {
                 chosen.push(Action::AddToShelf);
             }

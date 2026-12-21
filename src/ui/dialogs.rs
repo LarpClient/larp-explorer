@@ -135,6 +135,8 @@ impl App {
                     });
                 }
                 Dialog::Settings => {
+                    let height = ui.ctx().content_rect().height() - 110.0;
+                    egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
                     ui.label(egui::RichText::new("Ustawienia").font(theme::bold(15.0)));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -160,6 +162,28 @@ impl App {
                             ui.add(egui::Slider::new(&mut self.settings.frost, 0.0..=16.0).text("zmrożenie"));
                         }
                     }
+                    ui.horizontal(|ui| {
+                        ui.label("Kolor:");
+                        for (i, color) in theme::ACCENTS.iter().enumerate() {
+                            if super::extras::dot(ui, Some(*color), usize::from(self.settings.accent) == i).clicked() {
+                                self.settings.accent = i as u8;
+                            }
+                        }
+                    });
+                    ui.add(egui::Slider::new(&mut self.settings.row, 30..=52).text("wielkość wierszy"));
+                    ui.horizontal(|ui| {
+                        if ui.button("Wybierz tapetę…").clicked() && let Some(path) = shell::pick_image(self.hwnd) {
+                            self.settings.background = Some(path);
+                        }
+                        if crate::install::installed() {
+                            ui.label(egui::RichText::new("Zainstalowany ✔").color(theme::muted()));
+                        } else if ui.button("Zainstaluj (menu Start)").clicked() {
+                            match crate::install::install() {
+                                Ok(_) => self.say("Zainstalowano. Znajdziesz go w menu Start."),
+                                Err(e) => self.say(e),
+                            }
+                        }
+                    });
                     ui.checkbox(&mut self.settings.hidden, "Pokazuj ukryte pliki");
                     ui.checkbox(&mut self.settings.folder_sizes, "Licz rozmiary folderów");
                     ui.checkbox(&mut self.settings.resident, "Otwieraj natychmiast (po zamknięciu program czeka w tle)");
@@ -240,6 +264,7 @@ impl App {
                     if ui.button("Gotowe").clicked() {
                         done = true;
                     }
+                    });
                 }
             }
         }));

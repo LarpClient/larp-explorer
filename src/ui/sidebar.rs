@@ -278,6 +278,18 @@ impl App {
         if row(ui, theme::MOVETO, "Porządki w Pobranych", false, 0.0).clicked() {
             self.open_tidy();
         }
+        if row(ui, theme::SPLIT, "Porównaj foldery", false, 0.0).clicked() {
+            self.open_compare();
+        }
+        if row(ui, theme::LINK, "Telefon przez Wi-Fi", false, 0.0).on_hover_text("Zaznaczone pliki i wysyłanie z telefonu").clicked() {
+            self.open_phone(&ctx);
+        }
+        if row(ui, theme::PASTE, "Historia schowka", false, 0.0).on_hover_text("Ctrl+Shift+V").clicked() {
+            self.open_extra(super::extras::Extra::Clipboard);
+        }
+        if row(ui, theme::TAG, "Etykiety", false, 0.0).clicked() {
+            self.open_extra(super::extras::Extra::Labels(None));
+        }
     }
 
     fn tab_list(&mut self, ui: &mut Ui) {

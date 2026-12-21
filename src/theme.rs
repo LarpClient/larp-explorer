@@ -1,6 +1,6 @@
 //! Kolory, czcionki systemowe, ikony i drobne elementy interfejsu.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontFamily, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2,
@@ -18,6 +18,33 @@ pub fn mono() -> bool {
 
 pub fn set_mono(on: bool) {
     MONO.store(on, Ordering::Relaxed);
+}
+
+static ACCENT: AtomicU8 = AtomicU8::new(0);
+static ROW: AtomicU8 = AtomicU8::new(38);
+
+/// Kolory akcentu do wyboru w ustawieniach.
+pub const ACCENTS: [Color32; 6] = [
+    Color32::from_rgb(10, 132, 255),
+    Color32::from_rgb(175, 82, 222),
+    Color32::from_rgb(255, 55, 95),
+    Color32::from_rgb(255, 149, 0),
+    Color32::from_rgb(52, 199, 89),
+    Color32::from_rgb(0, 190, 200),
+];
+
+pub fn set_look(accent: u8, row: u8) {
+    ACCENT.store(accent, Ordering::Relaxed);
+    ROW.store(row.clamp(28, 56), Ordering::Relaxed);
+}
+
+/// Wysokość wiersza listy.
+pub fn row() -> f32 {
+    f32::from(ROW.load(Ordering::Relaxed))
+}
+
+fn chosen() -> Color32 {
+    ACCENTS[usize::from(ACCENT.load(Ordering::Relaxed)) % ACCENTS.len()]
 }
 
 pub fn dark() -> bool {
@@ -40,7 +67,7 @@ pub fn accent() -> Color32 {
     if mono() {
         return pick(Color32::from_rgb(232, 232, 232), Color32::from_rgb(20, 20, 20));
     }
-    pick(Color32::from_rgb(10, 132, 255), Color32::from_rgb(0, 112, 230))
+    chosen()
 }
 
 pub fn hover() -> Color32 {
@@ -51,7 +78,8 @@ pub fn selected() -> Color32 {
     if mono() {
         return pick(Color32::from_white_alpha(38), Color32::from_black_alpha(32));
     }
-    pick(Color32::from_rgba_unmultiplied(10, 132, 255, 80), Color32::from_rgba_unmultiplied(0, 122, 255, 56))
+    let c = chosen();
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), if dark() { 80 } else { 56 })
 }
 
 pub fn line() -> Color32 {

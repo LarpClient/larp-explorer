@@ -276,3 +276,45 @@ fn update_warning_shows_changelog_and_can_wait() {
     assert!(sim.app.settings.updated_from.is_none());
 }
 
+#[test]
+fn new_tools_open_and_labels_follow_the_file() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-new-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "x").unwrap();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx: ctx.clone(), app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    sim.app.tab_mut().select_only(root.join("a.txt"));
+    sim.app.actions.push(Action::Label(Some(3)));
+    sim.step(vec![]);
+    sim.app.remember(undo::Undo::Moves(vec![(root.join("b.txt"), root.join("a.txt"))]));
+    assert_eq!(sim.app.settings.labels.get(&root.join("b.txt")), Some(&3));
+
+    let shows = |sim: &mut Sim, text: &str| {
+        for _ in 0..3 {
+            sim.step(vec![]);
+        }
+        sim.find(text);
+        sim.key(Key::Escape, Modifiers::NONE);
+        assert!(sim.app.overlay.is_none(), "Esc zamyka {text}");
+    };
+    sim.app.open_extra(ui::extras::Extra::Labels(None));
+    shows(&mut sim, "b.txt");
+    sim.app.actions.push(Action::Extra(Tool::Convert(root.join("a.txt"))));
+    shows(&mut sim, "Na Discorda");
+    sim.app.actions.push(Action::Extra(Tool::Vault(root.clone(), false)));
+    shows(&mut sim, "Zaszyfruj");
+    sim.app.open_compare();
+    shows(&mut sim, "Porównaj");
+    sim.app.history = vec![vec![root.join("a.txt")]];
+    sim.app.open_extra(ui::extras::Extra::Clipboard);
+    shows(&mut sim, "Wklej tutaj");
+    sim.app.open_phone(&ctx);
+    shows(&mut sim, "Zeskanuj aparatem telefonu (ta sama sieć Wi-Fi):");
+    std::fs::remove_dir_all(root).unwrap();
+}
+

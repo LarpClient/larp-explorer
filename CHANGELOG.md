@@ -1,5 +1,15 @@
 # Zmiany
 
+## 0.3.0
+- Konwerter zdjęć, filmów i dźwięku pod prawym przyciskiem
+- "Na Discorda": zmniejsza plik i kopiuje go do wklejenia
+- Sejf: folder zaszyfrowany hasłem
+- Telefon przez Wi-Fi z kodem QR
+- Porównywanie folderów i uzupełnianie braków
+- Kolorowe etykiety i historia schowka
+- Kolor akcentu, wielkość wierszy, tapeta
+- Instalator: menu Start i odinstalowanie
+
 ## 0.2.0
 - Aktualizacje same: program sprawdza przy starcie, czy jest nowsza wersja
 - Wielkie ostrzeżenie na środku ekranu z listą zmian

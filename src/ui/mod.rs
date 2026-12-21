@@ -1,6 +1,7 @@
 //! Układ okna: tło, pasek tytułu, panel boczny, lista, podgląd.
 
 mod dialogs;
+pub mod extras;
 mod list;
 mod menu;
 mod overlay;
@@ -114,6 +115,7 @@ impl App {
         if theme::mono() {
             let fill = if dark { Color32::BLACK } else { Color32::WHITE };
             ui.painter().rect_filled(screen, 0.0, fill);
+            self.wallpaper(ui, screen);
             return;
         }
         let key = {
@@ -150,6 +152,7 @@ impl App {
             }
             let rim = Color32::from_white_alpha(if dark { 36 } else { 130 });
             ui.painter().rect_stroke(screen.shrink(0.5), 8.0, egui::Stroke::new(1.0, rim), egui::StrokeKind::Inside);
+            self.wallpaper(ui, screen);
             return;
         }
         let alpha = 255u8;
@@ -181,17 +184,7 @@ impl App {
             glow(ui, screen, pos2(x, y), radius, Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, strength));
         }
 
-        if let Some(path) = self.settings.background.clone() {
-            let ctx = ui.ctx().clone();
-            if let Some(texture) = self.thumbs.get(&ctx, &path, 1600) {
-                let size = texture.resolution_vec2();
-                // wypełnij okno bez rozciągania
-                let scale = (screen.width() / size.x).max(screen.height() / size.y);
-                let part = screen.size() / (size * scale);
-                let uv = Rect::from_center_size(pos2(0.5, 0.5), part);
-                ui.painter().image(texture.id(), screen, uv, Color32::from_white_alpha(if dark { 90 } else { 110 }));
-            }
-        }
+        self.wallpaper(ui, screen);
     }
 
     /// Menu pod prawym przyciskiem na dysku.
@@ -213,6 +206,22 @@ impl App {
                 self.actions.push(crate::Action::Properties(path.into()));
             }
         });
+    }
+
+    /// Własny obraz w tle, w każdym stylu okna.
+    fn wallpaper(&mut self, ui: &mut egui::Ui, screen: Rect) {
+        let dark = theme::dark();
+        if let Some(path) = self.settings.background.clone() {
+            let ctx = ui.ctx().clone();
+            if let Some(texture) = self.thumbs.get(&ctx, &path, 1600) {
+                let size = texture.resolution_vec2();
+                // wypełnij okno bez rozciągania
+                let scale = (screen.width() / size.x).max(screen.height() / size.y);
+                let part = screen.size() / (size * scale);
+                let uv = Rect::from_center_size(pos2(0.5, 0.5), part);
+                ui.painter().image(texture.id(), screen, uv, Color32::from_white_alpha(if dark { 90 } else { 110 }));
+            }
+        }
     }
 
     fn drag_ghost(&mut self, ctx: &egui::Context) {

@@ -1,6 +1,6 @@
 # Larp Explorer
 
-**Strona i tutorial:** https://larpclient.github.io/larp-explorer/ · **Pobierz:** [LarpExplorer.exe](https://github.com/LarpClient/larp-explorer/releases/latest/download/LarpExplorer.exe)
+**Strona i tutorial:** https://larpclient.github.io/larp-explorer/ · **Pobierz:** [LarpExplorer.exe](https://github.com/LarpClient/larp-explorer/releases/latest/download/LarpExplorer.exe) · [instalator](https://github.com/LarpClient/larp-explorer/releases/latest/download/LarpExplorer-Setup.exe)
 
 ![Larp Explorer](docs/img/lista.webp)
 
@@ -21,6 +21,7 @@ Budowanie: `cargo build --release` · testy: `cargo test`
 | Ctrl+Shift+A | dodaj na półkę |
 | Spacja | szybki podgląd |
 | Ctrl+Z | cofnij |
+| Ctrl+Shift+V | historia schowka |
 | Ctrl+Shift+F | szukaj na całym komputerze |
 | Win+Alt+E | wyciągnij okno z dowolnego miejsca |
 | Prawy klik na dysku | zmiana nazwy, formatowanie (okno Windows) |

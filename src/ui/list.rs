@@ -5,7 +5,6 @@ use eframe::egui::{self, Align2, Color32, Rect, Response, Sense, Ui, pos2, vec2}
 use super::{BARS, Dragged, FOOT, HEADER};
 use crate::{Action, App, Place, fsx, fsx::SortKey, glass, theme};
 
-const ROW: f32 = 38.0;
 const CELL: egui::Vec2 = egui::Vec2::new(112.0, 118.0);
 
 /// Prawe krawędzie kolumn liczone od szerokości; wąski panel chowa datę i typ.
@@ -220,7 +219,7 @@ impl App {
             })
             .max()
             .unwrap_or(0);
-        self.scroller(ui, index, visible, (BARS + HEADER, ROW + 1.0, 1), |app, ui, n| {
+        self.scroller(ui, index, visible, (BARS + HEADER, theme::row() + 1.0, 1), |app, ui, n| {
             app.row(ui, index, visible, n);
             ui.add_space(1.0);
         });
@@ -228,7 +227,7 @@ impl App {
 
     fn row(&mut self, ui: &mut Ui, index: usize, visible: &[usize], n: usize) {
         let entry = self.tabs[index].entries[visible[n]].clone();
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), theme::row()), Sense::click_and_drag());
         self.interact(ui, index, visible, n, &response);
         if !ui.is_rect_visible(rect) {
             return;
@@ -266,6 +265,10 @@ impl App {
         let searching = self.tabs[index].search.is_some();
         let mut cols = columns(rect, searching);
         cols.name.0 = rect.left() + 44.0;
+        if let Some(color) = self.settings.labels.get(&entry.path).and_then(|l| super::extras::LABELS.get(usize::from(*l))) {
+            ui.painter().circle_filled(pos2(cols.name.0 + 4.0, rect.center().y), 4.5, color.1);
+            cols.name.0 += 15.0;
+        }
         theme::text(ui, span(rect, cols.name), Align2::LEFT_CENTER, &entry.name, theme::font(13.5), ink);
         if let Some(x) = cols.date {
             let value = if searching {
@@ -341,6 +344,9 @@ impl App {
             theme::folder_icon(ui, art.shrink(8.0));
         } else {
             theme::file_icon(ui, art.shrink(10.0), &entry.ext());
+        }
+        if let Some(color) = self.settings.labels.get(&entry.path).and_then(|l| super::extras::LABELS.get(usize::from(*l))) {
+            ui.painter().circle_filled(rect.right_top() + vec2(-12.0, 12.0), 5.0, color.1);
         }
         let label = Rect::from_min_max(pos2(rect.left() + 4.0, rect.bottom() - 28.0), rect.max - vec2(4.0, 6.0));
         theme::text(ui, label, Align2::CENTER_CENTER, &entry.name, theme::font(12.0), theme::ink());

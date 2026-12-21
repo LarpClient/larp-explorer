@@ -96,7 +96,7 @@ pub fn run(op: Op, done: Sender<Done>, ctx: egui::Context) {
         init_com();
         let plan = Undo::plan(&op);
         let error = run_blocking(&op).err().map(|e| e.message());
-        let _ = done.send(Done { error, undo: plan.and_then(Undo::happened) });
+        let _ = done.send(Done { error, undo: plan.and_then(Undo::happened), note: None });
         ctx.request_repaint();
     });
 }
@@ -158,6 +158,22 @@ pub fn drag_out(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<()> {
         SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
     }
     Ok(())
+}
+
+/// Systemowe okno wyboru obrazka.
+pub fn pick_image(hwnd: HWND) -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::core::w;
+    unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        let filter = [COMDLG_FILTERSPEC { pszName: w!("Obrazy"), pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif") }];
+        dialog.SetFileTypes(&filter).ok()?;
+        dialog.Show(Some(hwnd)).ok()?;
+        let raw = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = raw.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(raw.0 as _));
+        path
+    }
 }
 
 // ---------- otwieranie ----------
@@ -301,6 +317,31 @@ pub fn clipboard_get() -> Option<(Vec<PathBuf>, bool)> {
         clipboard_win::raw::get(f.get(), &mut data).is_ok() && data[0] & 2 != 0
     });
     (!list.is_empty()).then_some((list, cut))
+}
+
+/// Pilnuje schowka w tle, także gdy kopiujesz w innych programach.
+pub fn watch_clipboard(ctx: egui::Context) -> Receiver<Vec<PathBuf>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+        let mut last = 0;
+        loop {
+            let now = unsafe { GetClipboardSequenceNumber() };
+            if now != last {
+                last = now;
+                if clipboard_has_files()
+                    && let Some((files, _)) = clipboard_get()
+                {
+                    if tx.send(files).is_err() {
+                        break;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+    });
+    rx
 }
 
 pub fn clipboard_clear() {

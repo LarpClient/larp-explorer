@@ -2,6 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent;
+mod compare;
+mod install;
+mod media;
+mod phone;
+mod vault;
 mod backdrop;
 mod default_app;
 mod dupes;
@@ -156,6 +161,9 @@ pub struct Settings {
     pub tabs: Vec<String>,
     pub hidden: bool,
     pub check_updates: bool,
+    pub labels: std::collections::BTreeMap<PathBuf, u8>,
+    pub accent: u8,
+    pub row: u8,
     /// ustawiane przed restartem po aktualizacji, żeby pokazać co się zmieniło
     pub updated_from: Option<String>,
     pub updated_notes: String,
@@ -201,6 +209,9 @@ impl Default for Settings {
             hidden: false,
             resident: false,
             check_updates: true,
+            labels: Default::default(),
+            accent: 0,
+            row: 38,
             updated_from: None,
             updated_notes: String::new(),
             hotkey: true,
@@ -271,8 +282,17 @@ pub enum Action {
     Show(PathBuf, PathBuf),
     Recycle(Vec<PathBuf>),
     DragOut(Vec<PathBuf>),
+    Label(Option<u8>),
+    Extra(Tool),
     RenameDrive(PathBuf),
     FormatDrive(PathBuf),
+}
+
+/// Narzędzia otwierane z menu pliku.
+pub enum Tool {
+    Convert(PathBuf),
+    Vault(PathBuf, bool),
+    Phone,
 }
 
 pub enum Dialog {
@@ -349,6 +369,9 @@ pub struct App {
     op_done: Sender<undo::Done>,
     op_result: Receiver<undo::Done>,
     undo: Vec<undo::Undo>,
+    pub history: Vec<Vec<PathBuf>>,
+    clips: Option<Receiver<Vec<PathBuf>>>,
+    looked: Option<(u8, u8)>,
     pub overlay: Option<ui::Overlay>,
     pub index: Option<std::sync::Arc<index::Index>>,
     /// po przeciągnięciu na zewnątrz system nie oddaje nam puszczenia przycisku
@@ -436,6 +459,9 @@ impl App {
             op_done,
             op_result,
             undo: Vec::new(),
+            history: Vec::new(),
+            clips: None,
+            looked: None,
             overlay: None,
             index: None,
             released: false,
@@ -639,10 +665,38 @@ impl App {
     }
 
     pub fn remember(&mut self, step: undo::Undo) {
+        if let undo::Undo::Moves(list) = &step {
+            self.move_labels(list.iter().map(|(now, before)| (before.clone(), now.clone())));
+        }
         self.undo.push(step);
         if self.undo.len() > 50 {
             self.undo.remove(0);
         }
+    }
+
+    /// Etykieta idzie za plikiem po przeniesieniu i zmianie nazwy.
+    fn move_labels(&mut self, pairs: impl Iterator<Item = (PathBuf, PathBuf)>) {
+        for (from, to) in pairs {
+            if let Some(label) = self.settings.labels.remove(&from) {
+                self.settings.labels.insert(to, label);
+            }
+        }
+    }
+
+    /// Długa robota w tle; na koniec mówi, co wyszło.
+    pub fn job(&mut self, note: &str, ctx: &egui::Context, work: impl FnOnce() -> anyhow::Result<String> + Send + 'static) {
+        self.say(note);
+        self.busy += 1;
+        let (done, ctx) = (self.op_done.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            shell::init_com();
+            let (error, note) = match work() {
+                Ok(note) => (None, Some(note)),
+                Err(e) => (Some(e.to_string()), None),
+            };
+            let _ = done.send(undo::Done { error, undo: None, note });
+            ctx.request_repaint();
+        });
     }
 
     fn operate(&mut self, op: shell::Op, ctx: &egui::Context) {
@@ -775,10 +829,15 @@ impl App {
                 }
             }
             Action::Undo => match self.undo.pop() {
-                Some(step) => self.background("Cofam…", ctx, move || {
-                    shell::init_com();
-                    step.revert()
-                }),
+                Some(step) => {
+                    if let undo::Undo::Moves(list) = &step {
+                        self.move_labels(list.clone().into_iter());
+                    }
+                    self.background("Cofam…", ctx, move || {
+                        shell::init_com();
+                        step.revert()
+                    })
+                }
                 None => self.say("Nie ma czego cofnąć."),
             },
             Action::Show(dir, file) => {
@@ -811,6 +870,25 @@ impl App {
                     self.say("Bez uprawnień administratora nie da się formatować.");
                 }
             }
+            Action::Label(label) if !in_bin => {
+                for path in picked {
+                    match label {
+                        Some(l) => self.settings.labels.insert(path, l),
+                        None => self.settings.labels.remove(&path),
+                    };
+                }
+            }
+            Action::Extra(tool) => match tool {
+                Tool::Convert(path) => self.open_extra(ui::extras::Extra::Convert(path)),
+                Tool::Vault(path, open) => self.open_extra(ui::extras::Extra::Vault {
+                    path,
+                    open,
+                    pass: String::new(),
+                    again: String::new(),
+                    delete: false,
+                }),
+                Tool::Phone => self.open_phone(ctx),
+            },
             Action::DragOut(files) => {
                 egui::DragAndDrop::clear_payload(ctx);
                 if let Err(e) = shell::drag_out(self.hwnd, &files) {
@@ -956,7 +1034,7 @@ impl App {
         self.busy += 1;
         let (done, ctx) = (self.op_done.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = done.send(undo::Done { error: work().err().map(|e| e.to_string()), undo: None });
+            let _ = done.send(undo::Done { error: work().err().map(|e| e.to_string()), undo: None, note: None });
             ctx.request_repaint();
         });
     }
@@ -969,7 +1047,10 @@ impl App {
             }
             match done.error {
                 Some(e) => self.say(e),
-                None => self.toast = None,
+                None => match done.note {
+                    Some(note) => self.say(note),
+                    None => self.toast = None,
+                },
             }
             self.sizes.forget();
             self.refresh_drives();
@@ -1008,6 +1089,13 @@ impl App {
         if self.settings.check_updates && self.ipc.is_some() && self.update_checked.elapsed() > Duration::from_secs(6 * 3600) {
             self.update_checked = Instant::now();
             self.check_update();
+        }
+        if let Some(rx) = &self.clips {
+            for files in rx.try_iter() {
+                self.history.retain(|h| *h != files);
+                self.history.insert(0, files);
+                self.history.truncate(20);
+            }
         }
         // obserwuj otwarte foldery
         let wanted: Vec<PathBuf> = [Some(self.active), self.split]
@@ -1139,6 +1227,9 @@ impl App {
             } else {
                 "Okno widać na streamie i nagraniach"
             });
+        }
+        if hit(ctrl_shift, Key::V) {
+            self.open_extra(ui::extras::Extra::Clipboard);
         }
         if hit(ctrl_shift, Key::F) {
             self.open_search(ctx);
@@ -1378,6 +1469,12 @@ impl App {
             Appearance::System => ctx.system_theme() != Some(egui::Theme::Light),
         };
         let plain = self.settings.plain || self.forced_plain;
+        let look = (self.settings.accent, self.settings.row);
+        if self.looked != Some(look) {
+            self.looked = Some(look);
+            theme::set_look(look.0, look.1);
+            self.styled = None;
+        }
         if self.styled != Some((dark, plain)) {
             self.styled = Some((dark, plain));
             theme::set_mono(plain);
@@ -1531,6 +1628,20 @@ fn main() -> eframe::Result {
         if default_app::is_default() {
             let _ = default_app::enable();
         }
+        if install::installed() {
+            let _ = install::install();
+        }
+    }
+    if args.first().is_some_and(|a| a == "--uninstall") {
+        install::uninstall();
+        return Ok(());
+    }
+    // pobrany jako "...Setup.exe" sam proponuje instalację
+    if args.is_empty()
+        && std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("setup")))
+    {
+        install::setup();
+        return Ok(());
     }
     let mut shot = None;
     if args.first().is_some_and(|a| a == "--shot") && args.len() >= 2 {
@@ -1586,6 +1697,7 @@ fn main() -> eframe::Result {
         if single {
             app.ipc = ipc::listen(cc.egui_ctx.clone(), app.hwnd.0 as isize);
             update::cleanup();
+            app.clips = Some(shell::watch_clipboard(cc.egui_ctx.clone()));
             if app.settings.check_updates {
                 app.check_update();
             }

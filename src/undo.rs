@@ -17,6 +17,8 @@ pub enum Undo {
 pub struct Done {
     pub error: Option<String>,
     pub undo: Option<Undo>,
+    /// co powiedzieć po udanej robocie
+    pub note: Option<String>,
 }
 
 pub fn now() -> i64 {

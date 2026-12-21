@@ -19,6 +19,7 @@ pub enum Overlay {
     Dupes(DupView),
     Rename { files: Vec<PathBuf>, pattern: String, start: u32 },
     Tidy { dir: PathBuf, plan: Vec<(PathBuf, PathBuf)> },
+    Extra(super::extras::Extra),
 }
 
 pub struct MapView {
@@ -159,7 +160,7 @@ pub fn treemap(sizes: &[f32], area: Rect) -> Vec<Rect> {
     out
 }
 
-fn title(ui: &mut Ui, text: &str, close: &mut bool) {
+pub(super) fn title(ui: &mut Ui, text: &str, close: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(text).font(theme::bold(17.0)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -171,7 +172,7 @@ fn title(ui: &mut Ui, text: &str, close: &mut bool) {
     ui.add_space(6.0);
 }
 
-fn line(ui: &mut Ui, icon_dir: bool, name: &str, note: &str, right: &str) -> egui::Response {
+pub(super) fn line(ui: &mut Ui, icon_dir: bool, name: &str, note: &str, right: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
     if response.hovered() {
         ui.painter().rect_filled(rect, 10.0, theme::hover());
@@ -236,7 +237,7 @@ impl App {
     }
 
     /// Przejdź do folderu z plikiem i zaznacz go.
-    fn reveal_here(&mut self, path: &Path, dir: bool) {
+    pub(super) fn reveal_here(&mut self, path: &Path, dir: bool) {
         if dir {
             self.actions.push(Action::Go(Place::Dir(path.to_path_buf())));
         } else if let Some(parent) = path.parent() {
@@ -249,6 +250,8 @@ impl App {
         let screen = ctx.content_rect();
         let size = match overlay {
             Overlay::Rename { .. } | Overlay::Tidy { .. } => vec2(520.0, 420.0),
+            Overlay::Extra(super::extras::Extra::Convert(_) | super::extras::Extra::Vault { .. }) => vec2(540.0, 340.0),
+            Overlay::Extra(super::extras::Extra::Phone(_)) => vec2(520.0, 520.0),
             _ => vec2(screen.width() - 90.0, screen.height() - 90.0),
         };
         let mut close = false;
@@ -268,6 +271,7 @@ impl App {
                     Overlay::Dupes(view) => self.duplicates(ui, view, &mut close),
                     Overlay::Rename { files, pattern, start } => self.batch_rename(ui, files, pattern, start, &mut close),
                     Overlay::Tidy { dir, plan } => self.tidy_view(ui, dir, plan, &mut close),
+                    Overlay::Extra(extra) => self.extra_view(ui, extra, &mut close),
                 }
             })
         });
