@@ -7,12 +7,12 @@
 <meta name="description" content="Szybki, szklany eksplorator plików dla Windows 10 i 11, napisany w Rust.">
 <link rel="icon" href="img/icon.png">
 <style>
-:root{--bg:#0a0a0a;--fg:#f4f4f2;--dim:#8d8d89;--line:rgba(255,255,255,.12);--card:rgba(255,255,255,.04);--ease:cubic-bezier(.22,1,.36,1)}
-body.light{--bg:#f4f3ef;--fg:#0d0d0d;--dim:#66665f;--line:rgba(0,0,0,.12);--card:rgba(0,0,0,.035)}
+:root{--bg:#000;--fg:#f4f4f2;--dim:#8d8d89;--line:rgba(255,255,255,.12);--card:rgba(255,255,255,.04);--ease:cubic-bezier(.22,1,.36,1)}
 *{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--fg);font:16px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;transition:background .9s var(--ease),color .9s var(--ease);overflow-x:hidden}
+html{scroll-behavior:smooth;overflow-x:clip}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:hidden}
 a{color:inherit;text-decoration:none}
+img{height:auto;max-width:100%}
 h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;line-height:1.08;letter-spacing:-.025em}
 h2{font-size:clamp(30px,5vw,54px)}
 .wrap{width:min(1120px,92vw);margin:0 auto}
@@ -34,7 +34,7 @@ section{position:relative;padding:130px 0}
 .hero h1 span{display:inline-block;opacity:0;transform:translateY(.5em) rotate(4deg);animation:rise .9s var(--ease) forwards}
 .hero .sub{margin:20px auto 34px}
 .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.stage{perspective:1400px;margin-top:80px}
+.stage{perspective:1400px;margin-top:80px;margin-inline:calc(50% - min(640px,48vw))}
 .stage img{width:100%;border-radius:16px;border:1px solid var(--line);box-shadow:0 50px 120px rgba(0,0,0,.55);transform-origin:50% 100%;will-change:transform}
 .glow{position:absolute;inset:auto 0 0;height:60%;background:radial-gradient(60% 60% at 50% 100%,rgba(255,255,255,.09),transparent);pointer-events:none;z-index:-1}
 @keyframes float{50%{transform:translateY(-12px) rotate(-2deg)}}
@@ -53,8 +53,8 @@ section{position:relative;padding:130px 0}
 .screens img.on{opacity:1;transform:none}
 /* siatka funkcji */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:54px}
-.tile{border:1px solid var(--line);border-radius:22px;padding:26px;background:var(--card);transition:transform .5s var(--ease),border-color .3s}
-.tile:hover{transform:translateY(-6px);border-color:var(--fg)}
+.tile{border:1px solid var(--line);border-radius:22px;padding:26px;background:var(--card)}
+.tile:hover{border-color:var(--fg)}
 .tile b{display:block;font-size:18px;margin-bottom:6px}
 .tile p{color:var(--dim);font-size:14.5px}
 kbd{font:12px/1 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-bottom-width:3px;border-radius:7px;padding:4px 8px;white-space:nowrap}
@@ -73,6 +73,17 @@ kbd{font:12px/1 ui-monospace,Consolas,monospace;border:1px solid var(--line);bor
 .log ul{list-style:none;columns:2 300px;column-gap:28px}
 .log li{break-inside:avoid;padding:3px 0 3px 18px;position:relative;font-size:14.5px}
 .log li::before{content:"";position:absolute;left:0;top:13px;width:7px;height:1px;background:var(--fg)}
+/* rozwijanie pod scrollem: --p rośnie od 0 do 1, gdy element wjeżdża na ekran */
+.panel{--p:1;width:min(1240px,96vw);padding:100px min(60px,4vw);margin-bottom:40px;border:1px solid var(--line);border-radius:44px;background:linear-gradient(#0d0d0d,#030303);
+  clip-path:inset(calc((1 - var(--p))*7%) calc((1 - var(--p))*16%) 0 calc((1 - var(--p))*16%) round 44px);transform:scale(calc(.92 + .08*var(--p)));transform-origin:50% 0}
+.grid .tile{--p:1;opacity:var(--p);transform:translate3d(calc((1 - var(--p))*var(--dx,0px)),calc((1 - var(--p))*var(--dy,80px)),0) scale(calc(.7 + .3*var(--p)));transition:border-color .3s}
+.grid .tile:hover{translate:0 -6px}
+.log{position:relative;border-left-color:var(--line)}
+.log::before{content:"";position:absolute;left:-2px;top:0;width:3px;height:calc(var(--line-fill,1)*100%);background:var(--fg);border-radius:3px;box-shadow:0 0 14px rgba(255,255,255,.55)}
+.log article{--p:1;clip-path:inset(0 0 calc((1 - var(--p))*78%) 0 round 22px);transform:scale(calc(.9 + .1*var(--p)));transform-origin:0 0}
+.log article::before{display:none}
+.log li{--q:1;opacity:var(--q);transform:translateX(calc((1 - var(--q))*-26px))}
+.grow{--p:1;transform:scale(calc(.78 + .22*var(--p)));opacity:calc(.25 + .75*var(--p))}
 /* tutorial */
 .tut{display:grid;grid-template-columns:7fr 5fr;gap:40px;margin-top:50px;align-items:center}
 .demo{position:relative;aspect-ratio:16/10;border:1px solid var(--line);border-radius:18px;background:#0e0e0e;color:#eee;overflow:hidden;font-size:clamp(9px,1.3vw,13px);box-shadow:0 34px 80px rgba(0,0,0,.3)}
@@ -122,10 +133,65 @@ footer a{border-bottom:1px solid var(--line)}
   html{scroll-behavior:auto}
   .reveal,.hero h1 span{opacity:1;transform:none;filter:none}
 }
+/* ====== czarno-złoty ====== */
+:root{--fg:#f7f3e8;--dim:#9d9682;--line:rgba(232,190,90,.18);--card:rgba(232,190,90,.035);--gold:#e8be5a;--gold2:#fff0b8;--gold3:#a9781f;
+  --metal:linear-gradient(100deg,#a9781f 0%,#e8be5a 25%,#fff4c8 45%,#e8be5a 60%,#a9781f 100%)}
+::selection{background:var(--gold);color:#000}
+#bar{background:var(--metal);height:3px;box-shadow:0 0 16px var(--gold)}
+nav a:hover{color:var(--gold2)}
+.btn{position:relative;overflow:hidden;isolation:isolate}
+.btn::after{content:"";position:absolute;top:-60%;bottom:-60%;width:40px;left:-80px;background:rgba(255,255,255,.55);transform:rotate(20deg);filter:blur(8px);transition:left .7s var(--ease)}
+.btn:hover::after{left:calc(100% + 50px)}
+.btn:hover{border-color:var(--gold);box-shadow:0 14px 40px rgba(232,190,90,.28)}
+.btn.main{background:var(--metal);background-size:220% 100%;color:#120d02;border-color:transparent;animation:metal 5s linear infinite}
+@keyframes metal{to{background-position:-220% 0}}
+.hero h1 span,h2 .w{background:var(--metal);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero h1 span{animation:rise .9s var(--ease) forwards,metal 6s linear infinite}
+h2 .w{display:inline-block;--q:1;opacity:calc(.12 + .88*var(--q));transform:translateY(calc((1 - var(--q))*.6em)) rotate(calc((1 - var(--q))*6deg));filter:blur(calc((1 - var(--q))*5px));animation:metal 7s linear infinite}
+.glow{background:radial-gradient(60% 60% at 50% 100%,rgba(232,190,90,.22),transparent)}
+.stage img,.screens img,.demo{border-color:rgba(232,190,90,.3)}
+.stage img{box-shadow:0 50px 120px rgba(232,190,90,.14)}
+.panel{background:radial-gradient(70% 34% at 50% 0%,rgba(232,190,90,.09),transparent),linear-gradient(#0c0a06,#030302)}
+.tile{position:relative;overflow:hidden}
+.tile::before{content:"";position:absolute;inset:0;background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),rgba(232,190,90,.22),transparent 65%);opacity:0;transition:opacity .35s;pointer-events:none}
+.tile:hover::before{opacity:1}
+.tile:hover{border-color:var(--gold);box-shadow:0 20px 50px rgba(232,190,90,.16)}
+.tile b{color:var(--gold2);transition:letter-spacing .4s var(--ease)}
+.tile:hover b{letter-spacing:.02em}
+.nums strong{background:var(--metal);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:metal 6s linear infinite}
+.steps article.on h3{color:var(--gold2)}
+.log::before{background:var(--metal);box-shadow:0 0 18px var(--gold)}
+.log header b{color:var(--gold)}
+.log header em{background:var(--metal);color:#120d02}
+.log li::before{background:var(--gold);width:8px;height:2px}
+.log article{transition:border-color .3s,box-shadow .3s}
+.log article:hover{border-color:var(--gold);box-shadow:0 18px 50px rgba(232,190,90,.12)}
+.howto li.on{border-color:var(--gold)}
+.howto li.on::before{background:var(--gold);color:#120d02}
+/* moneta, która kręci się ze scrollem */
+#coin{position:fixed;right:22px;bottom:22px;width:56px;height:56px;border-radius:50%;background:var(--metal);background-size:220% 100%;display:grid;place-items:center;color:#5c3f08;font-weight:900;font-size:28px;border:3px solid #a9781f;box-shadow:0 0 30px rgba(232,190,90,.45);z-index:7;cursor:pointer;transform:rotateY(var(--spin,0deg));transition:scale .3s var(--ease)}
+#coin:hover{scale:1.18}
+/* pasy z napisami jadące w przeciwne strony */
+.tape{overflow:hidden;border-block:1px solid var(--line);padding:14px 0;margin:30px 0;transform:rotate(var(--tilt,-2deg)) scale(1.03);background:#070603}
+.tape div{display:flex;gap:46px;width:max-content;white-space:nowrap;font-size:clamp(26px,4.5vw,56px);font-weight:800;letter-spacing:-.02em;will-change:transform}
+.tape span{color:transparent;-webkit-text-stroke:1px var(--gold3);transition:color .3s}
+.tape span:nth-child(odd){color:var(--gold);-webkit-text-stroke:0}
+.tape span:hover{color:var(--gold2)}
+/* przewijanie w bok podczas scrollowania w dół */
+.side-scroll{position:relative;height:320vh;padding:0}
+.side-pin{position:sticky;top:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:34px}
+.side-track{display:flex;gap:28px;padding:0 6vw;width:max-content;will-change:transform}
+.side-track figure{width:min(720px,80vw,calc((100vh - 260px)*1.59));transform:scale(var(--z,1));opacity:var(--o,1)}
+.side-track img{width:100%;border-radius:18px;border:1px solid var(--line);transition:transform .5s var(--ease),box-shadow .5s,border-color .5s}
+.side-track figure:hover img{transform:translateY(-10px) scale(1.02);border-color:var(--gold);box-shadow:0 30px 80px rgba(232,190,90,.25)}
+.side-track figcaption{margin-top:14px;font-size:20px;font-weight:700;color:var(--gold2)}
+.spark{position:fixed;width:3px;height:3px;border-radius:50%;background:var(--gold);pointer-events:none;z-index:-1;box-shadow:0 0 10px 2px rgba(232,190,90,.6);opacity:.6}
+@media (prefers-reduced-motion:reduce){.side-scroll{height:auto}.side-pin{position:static;height:auto;padding:80px 0}.side-track{flex-wrap:wrap;width:auto}.spark{display:none}}
 </style>
 </head>
 <body>
 <div id="bar"></div>
+<div id="coin" title="Na górę">$</div>
 <nav>
   <img src="img/icon.png" alt="">
   <a href="#pokaz" class="opt">Pokaz</a>
@@ -148,6 +214,8 @@ footer a{border-bottom:1px solid var(--line)}
   <div class="glow"></div>
 </header>
 
+<div class="tape" style="--tilt:-2deg" data-dir="1"><div><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span></div></div>
+
 <section id="pokaz" class="wrap">
   <div class="show">
     <div class="steps">
@@ -165,28 +233,41 @@ footer a{border-bottom:1px solid var(--line)}
   </div>
 </section>
 
-<section id="funkcje" class="wrap" data-light>
-  <h2 class="reveal">Wszystko pod ręką.</h2>
+<section class="side-scroll" aria-label="Zrzuty ekranu">
+  <div class="side-pin">
+    <h2 class="wrap" data-words>Zobacz go z bliska.</h2>
+    <div class="side-track">
+      <figure><img src="img/lista.webp" alt="Lista plików" width="1240" height="780"><figcaption>Lista z rozmiarami folderów</figcaption></figure>
+      <figure><img src="img/podglad.webp" alt="Szybki podgląd" width="1240" height="780"><figcaption>Spacja i podgląd</figcaption></figure>
+      <figure><img src="img/mapa.webp" alt="Mapa miejsca" width="1240" height="780"><figcaption>Mapa miejsca na dysku</figcaption></figure>
+      <figure><img src="img/jasny.webp" alt="Jasny styl" width="1240" height="780"><figcaption>Styl czarno-biały</figcaption></figure>
+    </div>
+  </div>
+</section>
+<div class="tape" style="--tilt:2deg" data-dir="-1"><div><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span></div></div>
+
+<section id="funkcje" class="panel wrap">
+  <h2 data-words>Wszystko pod ręką.</h2>
   <p class="sub reveal" style="--i:1">To, czego w zwykłym Eksploratorze brakuje albo trzeba doinstalować.</p>
   <div class="grid">
-    <div class="tile reveal"><b>Liquid Glass</b><p>Przezroczyste, szklane okno z załamaniem światła. Jak wolisz spokój, jest styl czarno-biały.</p></div>
-    <div class="tile reveal" style="--i:1"><b>Win+E</b><p>Może zastąpić Eksplorator Windows. Cofasz to jednym przyciskiem.</p></div>
-    <div class="tile reveal" style="--i:1"><b>Szukanie wszędzie</b><p>Cały komputer po nazwie. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd></p></div>
-    <div class="tile reveal" style="--i:2"><b>Cofanie</b><p>Przeniesienie, nazwa, kopia, kosz. <kbd>Ctrl</kbd> <kbd>Z</kbd></p></div>
-    <div class="tile reveal" style="--i:3"><b>Przeciąganie</b><p>Wyciągasz plik prosto na Discorda, pulpit czy do przeglądarki.</p></div>
-    <div class="tile reveal"><b>Duplikaty</b><p>Znajduje identyczne pliki. Jedna kopia zawsze zostaje.</p></div>
-    <div class="tile reveal" style="--i:1"><b>Zmiana wielu nazw</b><p>Zaznacz, <kbd>F2</kbd>, wpisz „wakacje” i gotowe.</p></div>
-    <div class="tile reveal" style="--i:2"><b>ZIP, RAR, 7z</b><p>Rozpakowuje bez dodatkowych programów (korzysta z narzędzi Windows).</p></div>
-    <div class="tile reveal" style="--i:3"><b>Porządki w Pobranych</b><p>Zdjęcia, filmy i instalki lądują w osobnych folderach. Najpierw pokazuje, co przeniesie.</p></div>
-    <div class="tile reveal"><b>Karty i dwa panele</b><p>Kilka folderów naraz, obok siebie albo w zakładkach.</p></div>
-    <div class="tile reveal" style="--i:2"><b>Aktualizacje</b><p>Sam sprawdza, pokazuje co nowego i aktualizuje się jednym kliknięciem.</p></div>
-    <div class="tile reveal" style="--i:1"><b>Dyski po ludzku</b><p>Ile wolnego, SSD czy HDD. Prawym przyciskiem zmienisz nazwę albo sformatujesz.</p></div>
-    <div class="tile reveal" style="--i:0"><b>Na Discorda</b><p>Zmniejsza zdjęcie albo film do limitu i kopiuje. Ty tylko wklejasz.</p></div>
-    <div class="tile reveal" style="--i:1"><b>Konwerter</b><p>PNG, JPG, WebP, MP4 i MP3 pod prawym przyciskiem.</p></div>
-    <div class="tile reveal" style="--i:2"><b>Sejf na hasło</b><p>Zaszyfrowany folder (AES-256). Zapomnianego hasła nikt nie odzyska.</p></div>
-    <div class="tile reveal" style="--i:3"><b>Telefon przez Wi-Fi</b><p>Skanujesz kod QR i przerzucasz pliki bez kabla, w swojej sieci.</p></div>
-    <div class="tile reveal" style="--i:0"><b>Porównywanie folderów</b><p>Widać, czego brakuje po której stronie, i można to uzupełnić.</p></div>
-    <div class="tile reveal" style="--i:1"><b>Etykiety i schowek</b><p>Kolorowe oznaczenia plików i historia 20 ostatnich kopiowań.</p></div>
+    <div class="tile"><b>Liquid Glass</b><p>Przezroczyste, szklane okno z załamaniem światła. Jak wolisz spokój, jest styl czarno-biały.</p></div>
+    <div class="tile"><b>Win+E</b><p>Może zastąpić Eksplorator Windows. Cofasz to jednym przyciskiem.</p></div>
+    <div class="tile"><b>Szukanie wszędzie</b><p>Cały komputer po nazwie. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd></p></div>
+    <div class="tile"><b>Cofanie</b><p>Przeniesienie, nazwa, kopia, kosz. <kbd>Ctrl</kbd> <kbd>Z</kbd></p></div>
+    <div class="tile"><b>Przeciąganie</b><p>Wyciągasz plik prosto na Discorda, pulpit czy do przeglądarki.</p></div>
+    <div class="tile"><b>Duplikaty</b><p>Znajduje identyczne pliki. Jedna kopia zawsze zostaje.</p></div>
+    <div class="tile"><b>Zmiana wielu nazw</b><p>Zaznacz, <kbd>F2</kbd>, wpisz „wakacje” i gotowe.</p></div>
+    <div class="tile"><b>ZIP, RAR, 7z</b><p>Rozpakowuje bez dodatkowych programów (korzysta z narzędzi Windows).</p></div>
+    <div class="tile"><b>Porządki w Pobranych</b><p>Zdjęcia, filmy i instalki lądują w osobnych folderach. Najpierw pokazuje, co przeniesie.</p></div>
+    <div class="tile"><b>Karty i dwa panele</b><p>Kilka folderów naraz, obok siebie albo w zakładkach.</p></div>
+    <div class="tile"><b>Aktualizacje</b><p>Sam sprawdza, pokazuje co nowego i aktualizuje się jednym kliknięciem.</p></div>
+    <div class="tile"><b>Dyski po ludzku</b><p>Ile wolnego, SSD czy HDD. Prawym przyciskiem zmienisz nazwę albo sformatujesz.</p></div>
+    <div class="tile"><b>Na Discorda</b><p>Zmniejsza zdjęcie albo film do limitu i kopiuje. Ty tylko wklejasz.</p></div>
+    <div class="tile"><b>Konwerter</b><p>PNG, JPG, WebP, MP4 i MP3 pod prawym przyciskiem.</p></div>
+    <div class="tile"><b>Sejf na hasło</b><p>Zaszyfrowany folder (AES-256). Zapomnianego hasła nikt nie odzyska.</p></div>
+    <div class="tile"><b>Telefon przez Wi-Fi</b><p>Skanujesz kod QR i przerzucasz pliki bez kabla, w swojej sieci.</p></div>
+    <div class="tile"><b>Porównywanie folderów</b><p>Widać, czego brakuje po której stronie, i można to uzupełnić.</p></div>
+    <div class="tile"><b>Etykiety i schowek</b><p>Kolorowe oznaczenia plików i historia 20 ostatnich kopiowań.</p></div>
   </div>
   <div class="nums">
     <div class="reveal"><strong data-count="0.03" data-suffix=" s">0</strong><span>otwarcie folderu z 4700 plikami</span></div>
@@ -196,10 +277,10 @@ footer a{border-bottom:1px solid var(--line)}
   <p class="sub reveal" style="margin:26px auto 0;text-align:center;font-size:13px">Pomiary z komputera autora. Spis do szukania powstaje przy pierwszym użyciu (tam ok. pół minuty).</p>
 </section>
 
-<section id="tutorial" class="wrap" data-light>
-  <h2 class="reveal">Ustaw jako główny eksplorator.</h2>
+<section id="tutorial" class="panel wrap">
+  <h2 data-words>Ustaw jako główny eksplorator.</h2>
   <p class="sub reveal" style="--i:1">Cztery kroki, bez uprawnień administratora. Animacja pokazuje, gdzie kliknąć.</p>
-  <div class="tut reveal">
+  <div class="tut grow">
     <div class="demo" data-step="0" aria-hidden="true">
       <div class="side"><i></i><i style="width:55%"></i><i></i><i style="width:65%"></i><i style="width:45%"></i><i></i><div class="set">⚙ Ustawienia</div></div>
       <div class="files"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -218,20 +299,20 @@ footer a{border-bottom:1px solid var(--line)}
   <p class="note reveal">Win+E pilnuje mały pomocnik, który startuje razem z Windowsem (bez okna, kilka MB pamięci). Nie działa tylko wtedy, gdy na wierzchu jest program uruchomiony jako administrator. Chcesz wrócić? W tym samym miejscu jest „Przywróć Eksplorator Windows”. Ikona Eksploratora na pasku zadań otwiera dalej zwykły Eksplorator, a Kosz i Panel sterowania też przy nim zostają.</p>
 </section>
 
-<section id="zmiany" class="wrap" data-light>
-  <h2 class="reveal">Co się zmieniało.</h2>
+<section id="zmiany" class="panel wrap">
+  <h2 data-words>Co się zmieniało.</h2>
   <p class="sub reveal" style="--i:1">Od pierwszego wydania do dziś. Najnowsze na górze.</p>
   <div class="log">
-    <article class="reveal"><header><b>0.3.0</b><span>Narzędzia</span><em>najnowsza</em></header>
+    <article><header><b>0.3.0</b><span>Narzędzia</span><em>najnowsza</em></header>
       <h4>Nowe</h4><ul><li>Na Discorda: zmniejsza zdjęcie albo film i kopiuje do wklejenia</li><li>Konwerter: PNG, JPG, WebP, MP4, MP3</li><li>Sejf: folder zaszyfrowany hasłem (AES-256)</li><li>Telefon przez Wi-Fi z kodem QR</li><li>Porównywanie folderów i uzupełnianie braków</li><li>Kolorowe etykiety i historia schowka</li><li>Kolor akcentu, wielkość wierszy, własna tapeta</li><li>Instalator ze skrótem w menu Start i odinstalowaniem</li></ul>
     </article>
-    <article class="reveal"><header><b>0.2.0</b><span>Aktualizacje</span></header>
+    <article><header><b>0.2.0</b><span>Aktualizacje</span></header>
       <h4>Nowe</h4><ul><li>Program sam sprawdza przy starcie, czy jest nowsza wersja</li><li>Wielkie ostrzeżenie na środku z listą zmian</li><li>Aktualizacja jednym kliknięciem, z kontrolą sumy SHA-256</li><li>Po aktualizacji widać, co się zmieniło</li></ul>
     </article>
-    <article class="reveal"><header><b>0.1.1</b><span>Poprawka Win+E</span></header>
+    <article><header><b>0.1.1</b><span>Poprawka Win+E</span></header>
       <h4>Poprawione</h4><ul><li>Win+E działa także na nowszych kompilacjach Windows 11 (pomocnik w tle)</li></ul>
     </article>
-    <article class="reveal"><header><b>0.1.0</b><span>Pierwsze wydanie</span></header>
+    <article><header><b>0.1.0</b><span>Pierwsze wydanie</span></header>
       <h4>Wygląd</h4><ul><li>Liquid Glass: przezroczyste, szklane okno z załamaniem światła i refleksami</li><li>Opcja załamywania na żywo tego, co leży pod oknem (Ctrl+Shift+S)</li><li>Styl czarno-biały z kolorowymi ikonami, motyw jasny i ciemny</li><li>Pływające paski, sprężyste menu, miniatury i ikony programów</li></ul>
       <h4>Przeglądanie</h4><ul><li>Karty, dwa panele, ulubione i półka na pliki</li><li>Rozmiary folderów liczone w tle i zapamiętywane</li><li>Podgląd po prawej i szybki podgląd spacją</li><li>Ukrywanie i odkrywanie plików</li><li>Boczne przyciski myszy: wstecz i dalej</li></ul>
       <h4>Szukanie i porządek</h4><ul><li>Szukanie po całym komputerze</li><li>Mapa miejsca na dysku i największe pliki</li><li>Duplikaty</li><li>Porządki w Pobranych</li><li>Zmiana nazw wielu plików naraz</li><li>Cofanie Ctrl+Z</li></ul>
@@ -240,8 +321,8 @@ footer a{border-bottom:1px solid var(--line)}
   </div>
 </section>
 
-<section id="pobierz" class="wrap end">
-  <h2 class="reveal">Weź i sprawdź.</h2>
+<section id="pobierz" class="panel wrap end">
+  <h2 data-words>Weź i sprawdź.</h2>
   <p class="sub reveal" style="--i:1">Windows 10 lub 11, 64-bit. Pobierasz jeden plik i go uruchamiasz, albo bierzesz instalator ze skrótem w menu Start.</p>
   <div class="row reveal" style="--i:2">
     <a class="btn main" href="https://github.com/LarpClient/larp-explorer/releases/latest/download/LarpExplorer.exe">Pobierz LarpExplorer.exe</a>
@@ -257,7 +338,64 @@ footer a{border-bottom:1px solid var(--line)}
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = s => [...document.querySelectorAll(s)];
 
-// pasek postępu, prostowanie zrzutu i zmiana tła na jasne
+
+// nagłówki pojawiają się słowo po słowie
+$('[data-words]').forEach(h => h.innerHTML = h.textContent.trim().split(' ').map(w => `<span class="w">${w}</span>`).join(' '));
+const coin = document.getElementById('coin');
+coin.addEventListener('click', () => scrollTo({top:0, behavior: calm ? 'auto' : 'smooth'}));
+const clamp = v => Math.max(0, Math.min(1, v));
+function motion(){
+  if(calm) return;
+  coin.style.setProperty('--spin', `${scrollY * .6}deg`);
+  $('[data-words]').forEach(h => {
+    const k = clamp((innerHeight * .98 - h.getBoundingClientRect().top) / (innerHeight * .4));
+    const words = h.querySelectorAll('.w');
+    words.forEach((w, i) => w.style.setProperty('--q', clamp(k * (words.length + 1.5) - i)));
+  });
+  $('.tape').forEach(t => {
+    const row = t.firstElementChild, third = row.scrollWidth / 3;
+    const move = (scrollY * .55) % third;
+    row.style.transform = `translateX(${t.dataset.dir > 0 ? -move : move - third}px)`;
+  });
+  const side = document.querySelector('.side-scroll');
+  if(side){
+    const track = side.querySelector('.side-track'), box = side.getBoundingClientRect();
+    const k = clamp(-box.top / (box.height - innerHeight));
+    track.style.transform = `translateX(${-k * Math.max(0, track.scrollWidth - innerWidth)}px)`;
+    // to, co na środku, jest największe
+    track.querySelectorAll('figure').forEach(f => {
+      const r = f.getBoundingClientRect();
+      const away = clamp(Math.abs(r.left + r.width / 2 - innerWidth / 2) / innerWidth);
+      f.style.setProperty('--z', 1.04 - away * .28);
+      f.style.setProperty('--o', 1 - away * .7);
+    });
+  }
+  $('.spark').forEach((p, i) => {
+    const y = ((+p.dataset.y - scrollY * (.12 + (i % 5) * .07)) % innerHeight + innerHeight) % innerHeight;
+    p.style.top = `${y}px`;
+  });
+}
+// złote iskry w tle
+if(!calm) for(let i = 0; i < 36; i++){
+  const p = document.createElement('i');
+  p.className = 'spark';
+  p.style.left = `${(i * 137.5) % 100}vw`;
+  p.dataset.y = (i * 223) % 1200;
+  p.style.opacity = .2 + (i % 5) * .12;
+  document.body.appendChild(p);
+}
+// światło za kursorem i przechył kafelków
+$('.tile').forEach(t => {
+  t.addEventListener('pointermove', e => {
+    const r = t.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    t.style.setProperty('--mx', `${x}px`);
+    t.style.setProperty('--my', `${y}px`);
+    if(!calm) t.style.rotate = `${-(y / r.height - .5)} ${x / r.width - .5} 0 9deg`;
+  });
+  t.addEventListener('pointerleave', () => t.style.rotate = '');
+});
+
+// pasek postępu i prostowanie zrzutu
 const tilt = document.getElementById('tilt'), bar = document.getElementById('bar');
 let waiting = false;
 function onScroll(){
@@ -268,14 +406,46 @@ function onScroll(){
     const t = Math.min(1, scrollY / (innerHeight * .8));
     tilt.style.transform = `rotateX(${24 * (1 - t)}deg) scale(${.9 + .1 * t})`;
   }
-  const middle = innerHeight * .5;
-  document.body.classList.toggle('light', $('[data-light]').some(s => {
-    const r = s.getBoundingClientRect();
-    return r.top < middle && r.bottom > middle;
-  }));
+  unfold();
+  motion();
 }
 addEventListener('scroll', () => { if(!waiting){ waiting = true; requestAnimationFrame(onScroll); } }, {passive:true});
 onScroll();
+
+// rozwijanie: każdy element dostaje --p zależne od tego, ile już wjechał na ekran
+function progress(el, span){
+  const top = el.getBoundingClientRect().top;
+  const k = Math.max(0, Math.min(1, (innerHeight - top) / (innerHeight * span)));
+  return 1 - Math.pow(1 - k, 3);
+}
+function unfold(){
+  if(calm) return;
+  $('.panel').forEach(el => el.style.setProperty('--p', progress(el, .75)));
+  $('.grow').forEach(el => el.style.setProperty('--p', progress(el, .65)));
+  // kafelki zjeżdżają się na miejsca, rozsunięte od środka siatki
+  $('.grid').forEach(grid => {
+    const middle = grid.offsetWidth / 2;
+    $('.grid .tile').forEach(tile => {
+      const side = (tile.offsetLeft + tile.offsetWidth / 2 - grid.offsetLeft - middle) / middle;
+      const top = grid.getBoundingClientRect().top + (tile.offsetTop - grid.offsetTop);
+      const k = Math.max(0, Math.min(1, (innerHeight * 1.02 - top) / (innerHeight * .42)));
+      tile.style.setProperty('--dx', `${side * 220}px`);
+      tile.style.setProperty('--p', 1 - Math.pow(1 - k, 3));
+    });
+  });
+  $('.log article').forEach(card => {
+    const p = progress(card, .7);
+    card.style.setProperty('--p', p);
+    const lines = card.querySelectorAll('li');
+    lines.forEach((li, i) => li.style.setProperty('--q', Math.max(0, Math.min(1, (p * 1.5 - i / lines.length) * 3))));
+  });
+  const log = document.querySelector('.log');
+  if(log){
+    const r = log.getBoundingClientRect();
+    log.style.setProperty('--line-fill', Math.max(0, Math.min(1, (innerHeight * .75 - r.top) / r.height)));
+  }
+}
+addEventListener('resize', unfold);
 
 // liczniki i pojawianie się
 function count(el){
