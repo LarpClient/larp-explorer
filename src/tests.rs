@@ -1,0 +1,248 @@
+//! Klikanie i klawiatura w prawdziwym interfejsie, bez okna.
+
+use super::*;
+use egui::{Event, PointerButton, Pos2, RawInput, pos2};
+
+struct Sim {
+    ctx: egui::Context,
+    app: App,
+    time: f64,
+}
+
+impl Sim {
+    fn step(&mut self, events: Vec<Event>) -> Vec<(String, egui::Rect)> {
+        self.time += 0.05;
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1240.0, 780.0))),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        output.textures_delta.clear();
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                texts.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2())));
+            }
+        }
+        texts
+    }
+
+    fn find(&mut self, label: &str) -> Pos2 {
+        let texts = self.step(vec![]);
+        texts.iter().find(|t| t.0 == label).unwrap_or_else(|| panic!("brak napisu {label:?}: {texts:?}")).1.center()
+    }
+
+    fn click(&mut self, at: Pos2, button: PointerButton) {
+        let press = |pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+        self.step(vec![Event::PointerMoved(at)]);
+        self.step(vec![press(true)]);
+        self.step(vec![press(false)]);
+        self.step(vec![]);
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.step(vec![Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }]);
+        }
+        self.step(vec![]);
+    }
+}
+
+#[test]
+fn click_menu_rename_navigate() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("Folder")).unwrap();
+    std::fs::write(root.join("Folder/w-srodku.txt"), "x").unwrap();
+    std::fs::write(root.join("notatki.txt"), "x").unwrap();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx, app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    sim.step(vec![]);
+
+    let file = sim.find("notatki.txt");
+    sim.click(file, PointerButton::Primary);
+    assert_eq!(sim.app.tab().picked(), [root.join("notatki.txt")]);
+
+    sim.time += 1.0;
+    sim.click(file, PointerButton::Secondary);
+    assert!(sim.app.menu.is_some(), "prawy klik otwiera menu");
+    let item = sim.find("Dodaj na półkę");
+    sim.click(item, PointerButton::Primary);
+    assert!(sim.app.menu.is_none());
+    assert_eq!(sim.app.settings.shelf, [root.join("notatki.txt")]);
+
+    sim.key(Key::F2, Modifiers::NONE);
+    assert!(matches!(sim.app.dialog, Some(Dialog::Rename { .. })));
+    sim.step(vec![Event::Text("plan".into())]);
+    sim.key(Key::Enter, Modifiers::NONE);
+    assert!(root.join("plan.txt").is_file(), "zmiana nazwy zostawia rozszerzenie");
+
+    sim.time += 1.0;
+    let row = sim.app.tab().entries.iter().position(|e| e.dir).unwrap();
+    assert_eq!(row, 0);
+    // plan.txt stoi tam, gdzie stały notatki, a folder wiersz wyżej
+    let at = pos2(file.x, file.y - (38.0 + 1.0));
+    sim.click(at, PointerButton::Primary);
+    sim.click(at, PointerButton::Primary);
+    assert_eq!(sim.app.tab().dir(), Some(root.join("Folder").as_path()), "podwójny klik wchodzi do folderu");
+    sim.find("w-srodku.txt");
+
+    // boczne przyciski myszy: wstecz i dalej
+    sim.click(at, PointerButton::Extra1);
+    assert_eq!(sim.app.tab().dir(), Some(root.as_path()), "boczny przycisk cofa");
+    sim.click(at, PointerButton::Extra2);
+    assert_eq!(sim.app.tab().dir(), Some(root.join("Folder").as_path()), "drugi idzie dalej");
+
+    sim.key(Key::Backspace, Modifiers::NONE);
+    assert_eq!(sim.app.tab().dir(), Some(root.as_path()));
+
+    let open = sim.app.tabs.len(); // mogą być też karty z zapisanych ustawień
+    sim.key(Key::T, Modifiers::COMMAND);
+    assert_eq!(sim.app.tabs.len(), open + 1);
+    sim.key(Key::W, Modifiers::COMMAND);
+    assert_eq!(sim.app.tabs.len(), open);
+
+    // ukrywanie: znika z listy, po Ctrl+H wraca i da się odkryć
+    let secret = root.join("plan.txt");
+    let hidden_now = |root: &Path| fsx::Entry::from_path(root.join("plan.txt")).unwrap().hidden;
+    sim.app.tab_mut().select_only(secret.clone());
+    sim.key(Key::H, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(hidden_now(&root));
+    assert!(!sim.step(vec![]).iter().any(|t| t.0 == "plan.txt" && t.1.center().x < 700.0), "ukryty plik znika z listy");
+    assert!(sim.app.tab().picked().is_empty());
+    sim.key(Key::H, Modifiers::COMMAND);
+    sim.find("plan.txt");
+    sim.app.tab_mut().select_only(secret);
+    sim.key(Key::H, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(!hidden_now(&root));
+    sim.key(Key::H, Modifiers::COMMAND);
+
+    sim.app.settings.grid = true;
+    sim.find("plan.txt");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// cargo test --release bench_ui -- --ignored --nocapture
+#[test]
+#[ignore]
+fn bench_ui() {
+    shell::init_com();
+    let dir = PathBuf::from("C:\\Windows\\System32");
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(dir.clone()), None);
+    let mut sim = Sim { ctx, app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.app.settings.folder_sizes = false;
+    let t = Instant::now();
+    sim.step(vec![]);
+    let first = t.elapsed();
+    while sim.app.tab().loading.is_some() {
+        std::thread::sleep(Duration::from_millis(5));
+        sim.step(vec![]);
+    }
+    let ready = t.elapsed();
+    let t = Instant::now();
+    for i in 0..200 {
+        sim.step(vec![Event::PointerMoved(pos2(500.0 + (i % 40) as f32, 300.0))]);
+    }
+    println!("pozycji: {} | pierwsza klatka {first:?} | lista gotowa {ready:?} | klatka średnio {:?}", sim.app.tab().entries.len(), t.elapsed() / 200);
+}
+
+#[test]
+fn filtered_out_selection_is_not_acted_on() {
+    let mut tab = Tab::new(Place::Home);
+    for name in ["raport.txt", "zdjecie.png"] {
+        let path = PathBuf::from("C:\\x").join(name);
+        tab.selected.insert(path.clone());
+        tab.entries.push(Entry {
+            path,
+            name: name.into(),
+            dir: false,
+            size: 1,
+            modified: None,
+            created: None,
+            hidden: false,
+            when: Default::default(),
+            kind: String::new(),
+        });
+    }
+    assert_eq!(tab.picked().len(), 2);
+    tab.filter = "rap".into();
+    assert_eq!(tab.picked(), [PathBuf::from("C:\\x\\raport.txt")]);
+}
+
+
+#[test]
+fn overlays_preview_and_undo() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-over-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("Folder")).unwrap();
+    std::fs::write(root.join("Folder/a.bin"), vec![1u8; 5000]).unwrap();
+    std::fs::write(root.join("jeden.txt"), "tekst jeden").unwrap();
+    std::fs::write(root.join("dwa.txt"), "tekst dwa").unwrap();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx: ctx.clone(), app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    sim.step(vec![]);
+    let wait = |sim: &mut Sim, done: &dyn Fn(&Sim) -> bool| {
+        for _ in 0..400 {
+            sim.step(vec![]);
+            if done(sim) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("nie doczekałem się");
+    };
+
+    // spacja: podgląd, strzałka zmienia plik, spacja zamyka
+    sim.app.tab_mut().select_only(root.join("dwa.txt"));
+    sim.key(Key::Space, Modifiers::NONE);
+    assert!(matches!(sim.app.overlay, Some(ui::Overlay::Look)));
+    sim.find("tekst dwa");
+    sim.key(Key::ArrowDown, Modifiers::NONE);
+    sim.find("tekst jeden");
+    sim.key(Key::Space, Modifiers::NONE);
+    assert!(sim.app.overlay.is_none());
+
+    // mapa, duplikaty, porządki i zmiana nazw rysują się i zamykają Esc
+    sim.app.open_map(&ctx);
+    wait(&mut sim, &|s| s.app.sizes.known.contains_key(&s.app.tab().dir().unwrap().join("Folder")));
+    sim.find("Folder");
+    sim.key(Key::Escape, Modifiers::NONE);
+    assert!(sim.app.overlay.is_none());
+    sim.app.open_dupes(&ctx);
+    for _ in 0..20 {
+        sim.step(vec![]);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    sim.find("Nie ma tu żadnych powtórzonych plików.");
+    sim.key(Key::Escape, Modifiers::NONE);
+
+    sim.app.tab_mut().selected = [root.join("jeden.txt"), root.join("dwa.txt")].into_iter().collect();
+    sim.key(Key::F2, Modifiers::NONE);
+    let button = sim.find("Zmień nazwy");
+    sim.click(button, PointerButton::Primary);
+    assert!(root.join("plik 1.txt").exists() && root.join("plik 2.txt").exists());
+
+    sim.key(Key::Z, Modifiers::COMMAND);
+    wait(&mut sim, &|s| s.app.busy == 0);
+    assert!(root.join("jeden.txt").exists() && root.join("dwa.txt").exists(), "Ctrl+Z przywraca nazwy");
+
+    // przeniesienie do folderu i cofnięcie
+    sim.app.actions.push(Action::Drop { files: vec![root.join("jeden.txt")], into: root.join("Folder"), copy: false });
+    wait(&mut sim, &|s| s.app.busy == 0 && s.app.tab().dir().unwrap().join("Folder/jeden.txt").exists());
+    sim.key(Key::Z, Modifiers::COMMAND);
+    wait(&mut sim, &|s| s.app.busy == 0 && s.app.tab().dir().unwrap().join("jeden.txt").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
