@@ -91,13 +91,37 @@ pub fn is_default() -> bool {
     is_default_at(CLASSES)
 }
 
+const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_NAME: &str = "LarpExplorer";
+
+pub fn autostart_enabled() -> bool {
+    CURRENT_USER.open(RUN).and_then(|k| k.get_string(RUN_NAME)).is_ok()
+}
+
+/// Włącza pomocnika od Win+E: teraz i przy każdym logowaniu.
+pub fn start_agent(exe: &Path) -> Result<(), String> {
+    CURRENT_USER
+        .create(RUN)
+        .and_then(|k| k.set_string(RUN_NAME, format!("\"{}\" --agent", exe.display())))
+        .map_err(|e| format!("Nie udało się dodać do autostartu: {e}"))?;
+    if !crate::agent::running() {
+        std::process::Command::new(exe).arg("--agent").spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 pub fn enable() -> Result<PathBuf, String> {
     let exe = install_copy().map_err(|e| format!("Nie udało się skopiować programu: {e}"))?;
     enable_at(CLASSES, &exe).map_err(|e| format!("Nie udało się zapisać ustawień: {e}"))?;
+    start_agent(&exe)?;
     Ok(exe)
 }
 
 pub fn disable() {
+    // pomocnik sam się zamknie, gdy zniknie z autostartu
+    if let Ok(run) = CURRENT_USER.create(RUN) {
+        let _ = run.remove_value(RUN_NAME);
+    }
     disable_at(CLASSES);
 }
 

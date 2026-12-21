@@ -173,7 +173,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new("Zamiast Eksploratora Windows").font(theme::bold(13.0)));
                     if default_app::is_default() {
-                        ui.label(egui::RichText::new("Włączone: Win+E, foldery z pulpitu i z innych programów otwierają się tutaj.").size(11.5).color(theme::muted()));
+                        ui.label(egui::RichText::new("Włączone: Win+E, foldery z pulpitu i z innych programów otwierają się tutaj. Win+E pilnuje mały pomocnik w tle, startujący z Windowsem.").size(11.5).color(theme::muted()));
                         ui.horizontal(|ui| {
                             if ui.button("Przywróć Eksplorator Windows").clicked() {
                                 default_app::disable();

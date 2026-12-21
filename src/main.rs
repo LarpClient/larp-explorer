@@ -1,6 +1,7 @@
 //! Larp Explorer: eksplorator plików dla Windowsa.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod backdrop;
 mod default_app;
 mod dupes;
@@ -1424,6 +1425,10 @@ fn main() -> eframe::Result {
     let launched = Instant::now();
     shell::init_com();
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--agent") {
+        agent::run();
+        return Ok(());
+    }
     // to samo co przycisk w Ustawieniach, bez okna
     if args.first().is_some_and(|a| a == "--set-default") {
         if let Err(e) = default_app::enable() {
