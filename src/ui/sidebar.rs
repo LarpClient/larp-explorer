@@ -64,7 +64,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 1.0;
         egui::Panel::bottom("settings-row").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             let settings = row(ui, theme::SETTINGS, "Ustawienia", false, 0.0);
-            if matches!(self.update, crate::update::State::Available { .. }) {
+            if matches!(self.update, crate::update::State::Available(_)) {
                 ui.painter().circle_filled(settings.rect.right_center() - vec2(14.0, 0.0), 4.0, theme::accent());
             }
             if settings.clicked() {

@@ -61,13 +61,17 @@ pub fn running() -> bool {
 /// Działa do wylogowania albo do „Przywróć Eksplorator Windows”.
 pub fn run() {
     unsafe {
-        let _mutex = CreateMutexW(None, false, MUTEX);
+        let mutex = CreateMutexW(None, false, MUTEX);
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return;
         }
         THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
         let Ok(handle) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else { return };
         SetTimer(None, 0, 2000, None);
+        let exe = std::env::current_exe().ok();
+        let stamp = |p: &Option<std::path::PathBuf>| p.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+        let born = stamp(&exe);
+        let mut replaced = false;
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
             if message.message == WM_APP {
@@ -75,10 +79,23 @@ pub fn run() {
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = std::process::Command::new(exe).spawn();
                 }
-            } else if message.message == WM_TIMER && !default_app::autostart_enabled() {
-                break;
+            } else if message.message == WM_TIMER {
+                if !default_app::autostart_enabled() {
+                    break;
+                }
+                // po aktualizacji startuje nowy pomocnik
+                if stamp(&exe).is_some_and(|now| Some(now) != born) {
+                    replaced = true;
+                    break;
+                }
             }
         }
         let _ = UnhookWindowsHookEx(handle);
+        if let Ok(mutex) = mutex {
+            let _ = windows::Win32::Foundation::CloseHandle(mutex);
+        }
+        if replaced && let Some(exe) = exe {
+            let _ = std::process::Command::new(exe).arg("--agent").spawn();
+        }
     }
 }

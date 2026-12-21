@@ -155,6 +155,10 @@ pub struct Settings {
     pub shelf: Vec<PathBuf>,
     pub tabs: Vec<String>,
     pub hidden: bool,
+    pub check_updates: bool,
+    /// ustawiane przed restartem po aktualizacji, żeby pokazać co się zmieniło
+    pub updated_from: Option<String>,
+    pub updated_notes: String,
     /// Win+Alt+E
     pub hotkey: bool,
     /// po zamknięciu okna program czeka w tle, żeby następne otwarcie było natychmiastowe
@@ -196,6 +200,9 @@ impl Default for Settings {
             tabs: Vec::new(),
             hidden: false,
             resident: false,
+            check_updates: true,
+            updated_from: None,
+            updated_notes: String::new(),
             hotkey: true,
             preview: true,
             sidebar: true,
@@ -319,6 +326,10 @@ pub struct App {
     pub drives: Vec<shell::Drive>,
     pub update: update::State,
     update_rx: Option<Receiver<update::State>>,
+    pub update_prompt: bool,
+    update_checked: Instant,
+    pub installing: Option<Receiver<Result<(), String>>>,
+    restarting: bool,
     /// rozmiar największego widocznego elementu (skala pasków)
     pub largest: u64,
     drives_rx: Option<Receiver<Vec<shell::Drive>>>,
@@ -403,6 +414,10 @@ impl App {
             drives: Vec::new(),
             update: update::State::Idle,
             update_rx: None,
+            update_prompt: false,
+            update_checked: Instant::now(),
+            installing: None,
+            restarting: false,
             largest: 0,
             drives_rx: None,
             egui: egui.clone(),
@@ -460,6 +475,35 @@ impl App {
             self.update = update::State::Checking;
             self.update_rx = Some(update::check(self.egui.clone()));
         }
+    }
+
+    pub fn install_update(&mut self) {
+        let update::State::Available(release) = self.update.clone() else { return };
+        let (tx, rx) = channel();
+        let ctx = self.egui.clone();
+        std::thread::spawn(move || {
+            let result = std::env::current_exe()
+                .map_err(|e| e.to_string())
+                .and_then(|exe| update::install(&release, &exe));
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+        self.installing = Some(rx);
+    }
+
+    /// Nowy plik jest na miejscu: zapamiętaj zmiany, uruchom go i zamknij się.
+    fn restart_after_update(&mut self) {
+        if let update::State::Available(release) = &self.update {
+            self.settings.updated_from = Some(update::version());
+            self.settings.updated_notes = release.notes.clone();
+        }
+        self.save();
+        self.sizes.save();
+        self.restarting = true;
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg("--updated").spawn();
+        }
+        self.egui.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     fn refresh_drives(&mut self) {
@@ -947,10 +991,23 @@ impl App {
         }
         if let Some(state) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
-            if let update::State::Available { version, .. } = &state {
-                self.say(format!("Jest aktualizacja {version}. Pobierzesz ją w Ustawieniach."));
-            }
+            self.update_prompt = matches!(state, update::State::Available(_));
             self.update = state;
+        }
+        if let Some(result) = self.installing.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.installing = None;
+            match result {
+                Ok(()) => self.restart_after_update(),
+                Err(e) => {
+                    self.update_prompt = false;
+                    self.say(e);
+                }
+            }
+        }
+        // program czekający w tle zagląda po aktualizacje co kilka godzin
+        if self.settings.check_updates && self.ipc.is_some() && self.update_checked.elapsed() > Duration::from_secs(6 * 3600) {
+            self.update_checked = Instant::now();
+            self.check_update();
         }
         // obserwuj otwarte foldery
         let wanted: Vec<PathBuf> = [Some(self.active), self.split]
@@ -1062,7 +1119,8 @@ impl App {
             }
             return;
         }
-        if self.dialog.is_some() || ctx.egui_wants_keyboard_input() {
+        let updating = self.update_prompt || self.settings.updated_from.is_some();
+        if updating || self.dialog.is_some() || ctx.egui_wants_keyboard_input() {
             return;
         }
         if self.menu.is_some() {
@@ -1403,7 +1461,7 @@ impl eframe::App for App {
         window::resize_edges(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
             self.sizes.save();
-            if self.settings.resident && self.ipc.is_some() {
+            if self.settings.resident && self.ipc.is_some() && !self.restarting {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 unsafe {
                     let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(self.hwnd, windows::Win32::UI::WindowsAndMessaging::SW_HIDE);
@@ -1457,6 +1515,23 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // aktualizacja bez okna (do sprawdzenia, czy pobieranie i podmiana działają)
+    if args.first().is_some_and(|a| a == "--update") {
+        let ok = match (update::check_now(), std::env::current_exe()) {
+            (update::State::Available(release), Ok(exe)) => update::install(&release, &exe).is_ok(),
+            _ => false,
+        };
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+    // pierwsze uruchomienie po aktualizacji: odśwież kopię, której używa Win+E
+    let updated = args.first().is_some_and(|a| a == "--updated");
+    if updated {
+        args.remove(0);
+        std::thread::sleep(Duration::from_millis(600));
+        if default_app::is_default() {
+            let _ = default_app::enable();
+        }
+    }
     let mut shot = None;
     if args.first().is_some_and(|a| a == "--shot") && args.len() >= 2 {
         shot = Some(PathBuf::from(&args[1]));
@@ -1488,7 +1563,7 @@ fn main() -> eframe::Result {
         .first()
         .and_then(|a| std::path::absolute(a).ok())
         .and_then(|p| if p.is_dir() { Some(p) } else { p.parent().filter(|d| d.is_dir()).map(Path::to_path_buf) });
-    if shot.is_none() && bench.is_none() && !home && ipc::send(start.as_deref()) {
+    if shot.is_none() && bench.is_none() && !home && !updated && ipc::send(start.as_deref()) {
         return Ok(());
     }
     let single = shot.is_none() && bench.is_none();
@@ -1510,6 +1585,10 @@ fn main() -> eframe::Result {
         app.bench = bench.map(|file| Bench { file, launched, first: None, frames: 0, since: None });
         if single {
             app.ipc = ipc::listen(cc.egui_ctx.clone(), app.hwnd.0 as isize);
+            update::cleanup();
+            if app.settings.check_updates {
+                app.check_update();
+            }
             if app.settings.hotkey {
                 hotkey::start(cc.egui_ctx.clone(), app.hwnd.0 as isize);
             }

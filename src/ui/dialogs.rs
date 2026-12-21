@@ -200,7 +200,7 @@ impl App {
                         shell::open_target(self.hwnd, "explorer.exe", "");
                     }
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new(format!("Wersja {}", update::VERSION)).font(theme::bold(13.0)));
+                    ui.label(egui::RichText::new(format!("Wersja {}", update::version())).font(theme::bold(13.0)));
                     let checking = self.update == update::State::Checking;
                     if ui.add_enabled(!checking, egui::Button::new("Sprawdź aktualizacje")).clicked() {
                         self.check_update();
@@ -222,13 +222,20 @@ impl App {
                         update::State::Failed => {
                             ui.label("Nie udało się sprawdzić. Czy jest internet?");
                         }
-                        update::State::Available { version, url } => {
-                            ui.label(egui::RichText::new(format!("Jest nowa wersja: {version}")).color(theme::accent()));
-                            if ui.button("Pobierz").clicked() {
-                                shell::open_target(self.hwnd, &url, "");
-                            }
+                        update::State::Available(release) => {
+                            ui.label(egui::RichText::new(format!("Jest nowa wersja: {}", release.version)).color(theme::accent()));
+                            ui.horizontal(|ui| {
+                                if ui.button("Zaktualizuj").clicked() {
+                                    self.update_prompt = true;
+                                    done = true;
+                                }
+                                if ui.button("Zobacz na GitHubie").clicked() {
+                                    shell::open_target(self.hwnd, &release.url, "");
+                                }
+                            });
                         }
                     }
+                    ui.checkbox(&mut self.settings.check_updates, "Sprawdzaj aktualizacje przy starcie");
                     ui.add_space(6.0);
                     if ui.button("Gotowe").clicked() {
                         done = true;

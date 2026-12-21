@@ -246,3 +246,33 @@ fn overlays_preview_and_undo() {
     wait(&mut sim, &|s| s.app.busy == 0 && s.app.tab().dir().unwrap().join("jeden.txt").exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn update_warning_shows_changelog_and_can_wait() {
+    shell::init_com();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(std::env::temp_dir()), None);
+    let mut sim = Sim { ctx, app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.app.update = update::State::Available(update::Release {
+        version: "9.9.9".into(),
+        notes: "## Nowości\n- latające pliki".into(),
+        ..Default::default()
+    });
+    sim.app.update_prompt = true;
+    sim.step(vec![]);
+    sim.step(vec![]);
+    sim.find("JEST AKTUALIZACJA!");
+    sim.find("•  latające pliki");
+    let later = sim.find("Później");
+    sim.click(later, PointerButton::Primary);
+    assert!(!sim.app.update_prompt);
+
+    sim.app.settings.updated_from = Some("0.0.1".into());
+    sim.app.settings.updated_notes = "- coś".into();
+    sim.step(vec![]);
+    let done = sim.find("Super, lecimy");
+    sim.click(done, PointerButton::Primary);
+    assert!(sim.app.settings.updated_from.is_none());
+}
+

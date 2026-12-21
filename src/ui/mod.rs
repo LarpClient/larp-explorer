@@ -8,6 +8,7 @@ pub use overlay::Overlay;
 mod preview;
 mod sidebar;
 mod toolbar;
+mod update;
 
 use std::path::PathBuf;
 
@@ -101,6 +102,7 @@ impl App {
         self.context_menu(&ctx);
         self.dialogs(&ctx);
         self.overlay_view(&ctx);
+        self.update_view(&ctx);
         self.drag_ghost(&ctx);
         self.toast(&ctx);
     }
