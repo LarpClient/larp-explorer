@@ -61,6 +61,18 @@ kbd{font:12px/1 ui-monospace,Consolas,monospace;border:1px solid var(--line);bor
 .nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:30px;text-align:center;margin-top:100px}
 .nums strong{display:block;font-size:clamp(44px,7vw,76px);letter-spacing:-.04em;line-height:1}
 .nums span{color:var(--dim);font-size:14px}
+/* historia zmian */
+.log{margin:54px 0 0 10px;border-left:1px solid var(--line);padding-left:34px;display:grid;gap:22px}
+.log article{position:relative;border:1px solid var(--line);border-radius:22px;padding:28px;background:var(--card)}
+.log article::before{content:"";position:absolute;left:-41px;top:38px;width:13px;height:13px;border-radius:50%;background:var(--bg);border:2px solid var(--fg)}
+.log header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.log header b{font-size:32px;letter-spacing:-.03em}
+.log header span{font-size:17px;font-weight:600}
+.log header em{font-style:normal;font-size:12px;font-weight:700;background:var(--fg);color:var(--bg);border-radius:30px;padding:3px 11px}
+.log h4{margin:20px 0 8px;font-size:13px;color:var(--dim)}
+.log ul{list-style:none;columns:2 300px;column-gap:28px}
+.log li{break-inside:avoid;padding:3px 0 3px 18px;position:relative;font-size:14.5px}
+.log li::before{content:"";position:absolute;left:0;top:13px;width:7px;height:1px;background:var(--fg)}
 /* tutorial */
 .tut{display:grid;grid-template-columns:7fr 5fr;gap:40px;margin-top:50px;align-items:center}
 .demo{position:relative;aspect-ratio:16/10;border:1px solid var(--line);border-radius:18px;background:#0e0e0e;color:#eee;overflow:hidden;font-size:clamp(9px,1.3vw,13px);box-shadow:0 34px 80px rgba(0,0,0,.3)}
@@ -118,6 +130,7 @@ footer a{border-bottom:1px solid var(--line)}
   <img src="img/icon.png" alt="">
   <a href="#pokaz" class="opt">Pokaz</a>
   <a href="#funkcje" class="opt">Funkcje</a>
+  <a href="#zmiany">Zmiany</a>
   <a href="#tutorial">Jak ustawić</a>
   <a href="#pobierz">Pobierz</a>
   <a href="https://github.com/LarpClient/larp-explorer">GitHub</a>
@@ -156,7 +169,8 @@ footer a{border-bottom:1px solid var(--line)}
   <h2 class="reveal">Wszystko pod ręką.</h2>
   <p class="sub reveal" style="--i:1">To, czego w zwykłym Eksploratorze brakuje albo trzeba doinstalować.</p>
   <div class="grid">
-    <div class="tile reveal"><b>Win+E</b><p>Może zastąpić Eksplorator Windows. Cofasz to jednym przyciskiem.</p></div>
+    <div class="tile reveal"><b>Liquid Glass</b><p>Przezroczyste, szklane okno z załamaniem światła. Jak wolisz spokój, jest styl czarno-biały.</p></div>
+    <div class="tile reveal" style="--i:1"><b>Win+E</b><p>Może zastąpić Eksplorator Windows. Cofasz to jednym przyciskiem.</p></div>
     <div class="tile reveal" style="--i:1"><b>Szukanie wszędzie</b><p>Cały komputer po nazwie. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd></p></div>
     <div class="tile reveal" style="--i:2"><b>Cofanie</b><p>Przeniesienie, nazwa, kopia, kosz. <kbd>Ctrl</kbd> <kbd>Z</kbd></p></div>
     <div class="tile reveal" style="--i:3"><b>Przeciąganie</b><p>Wyciągasz plik prosto na Discorda, pulpit czy do przeglądarki.</p></div>
@@ -202,6 +216,28 @@ footer a{border-bottom:1px solid var(--line)}
     </ol>
   </div>
   <p class="note reveal">Win+E pilnuje mały pomocnik, który startuje razem z Windowsem (bez okna, kilka MB pamięci). Nie działa tylko wtedy, gdy na wierzchu jest program uruchomiony jako administrator. Chcesz wrócić? W tym samym miejscu jest „Przywróć Eksplorator Windows”. Ikona Eksploratora na pasku zadań otwiera dalej zwykły Eksplorator, a Kosz i Panel sterowania też przy nim zostają.</p>
+</section>
+
+<section id="zmiany" class="wrap" data-light>
+  <h2 class="reveal">Co się zmieniało.</h2>
+  <p class="sub reveal" style="--i:1">Od pierwszego wydania do dziś. Najnowsze na górze.</p>
+  <div class="log">
+    <article class="reveal"><header><b>0.3.0</b><span>Narzędzia</span><em>najnowsza</em></header>
+      <h4>Nowe</h4><ul><li>Na Discorda: zmniejsza zdjęcie albo film i kopiuje do wklejenia</li><li>Konwerter: PNG, JPG, WebP, MP4, MP3</li><li>Sejf: folder zaszyfrowany hasłem (AES-256)</li><li>Telefon przez Wi-Fi z kodem QR</li><li>Porównywanie folderów i uzupełnianie braków</li><li>Kolorowe etykiety i historia schowka</li><li>Kolor akcentu, wielkość wierszy, własna tapeta</li><li>Instalator ze skrótem w menu Start i odinstalowaniem</li></ul>
+    </article>
+    <article class="reveal"><header><b>0.2.0</b><span>Aktualizacje</span></header>
+      <h4>Nowe</h4><ul><li>Program sam sprawdza przy starcie, czy jest nowsza wersja</li><li>Wielkie ostrzeżenie na środku z listą zmian</li><li>Aktualizacja jednym kliknięciem, z kontrolą sumy SHA-256</li><li>Po aktualizacji widać, co się zmieniło</li></ul>
+    </article>
+    <article class="reveal"><header><b>0.1.1</b><span>Poprawka Win+E</span></header>
+      <h4>Poprawione</h4><ul><li>Win+E działa także na nowszych kompilacjach Windows 11 (pomocnik w tle)</li></ul>
+    </article>
+    <article class="reveal"><header><b>0.1.0</b><span>Pierwsze wydanie</span></header>
+      <h4>Wygląd</h4><ul><li>Liquid Glass: przezroczyste, szklane okno z załamaniem światła i refleksami</li><li>Opcja załamywania na żywo tego, co leży pod oknem (Ctrl+Shift+S)</li><li>Styl czarno-biały z kolorowymi ikonami, motyw jasny i ciemny</li><li>Pływające paski, sprężyste menu, miniatury i ikony programów</li></ul>
+      <h4>Przeglądanie</h4><ul><li>Karty, dwa panele, ulubione i półka na pliki</li><li>Rozmiary folderów liczone w tle i zapamiętywane</li><li>Podgląd po prawej i szybki podgląd spacją</li><li>Ukrywanie i odkrywanie plików</li><li>Boczne przyciski myszy: wstecz i dalej</li></ul>
+      <h4>Szukanie i porządek</h4><ul><li>Szukanie po całym komputerze</li><li>Mapa miejsca na dysku i największe pliki</li><li>Duplikaty</li><li>Porządki w Pobranych</li><li>Zmiana nazw wielu plików naraz</li><li>Cofanie Ctrl+Z</li></ul>
+      <h4>System</h4><ul><li>Domyślny eksplorator zamiast windowsowego</li><li>Dyski: wolne miejsce, SSD czy HDD, zmiana nazwy i formatowanie</li><li>Przeciąganie plików na Discorda i do innych programów</li><li>Pakowanie ZIP, rozpakowywanie ZIP, RAR i 7z</li><li>Skrót Win+Alt+E i natychmiastowe otwieranie z tła</li></ul>
+    </article>
+  </div>
 </section>
 
 <section id="pobierz" class="wrap end">

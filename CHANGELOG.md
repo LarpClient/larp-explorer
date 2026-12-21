@@ -19,5 +19,32 @@
 ## 0.1.1
 - Win+E działa także na nowszych kompilacjach Windows 11
 
-## 0.1.0
-- Pierwsze wydanie
+## 0.1.0 — pierwsze wydanie
+
+### Wygląd
+- Liquid Glass: przezroczyste, szklane okno z załamaniem światła i refleksami
+- Opcja załamywania na żywo tego, co leży pod oknem (Ctrl+Shift+S)
+- Styl czarno-biały z kolorowymi ikonami, motyw jasny i ciemny
+- Pływające paski, sprężyste menu, miniatury i ikony programów
+
+### Przeglądanie
+- Karty, dwa panele, ulubione i półka na pliki
+- Rozmiary folderów liczone w tle i zapamiętywane
+- Podgląd po prawej i szybki podgląd spacją
+- Ukrywanie i odkrywanie plików
+- Boczne przyciski myszy: wstecz i dalej
+
+### Szukanie i porządek
+- Szukanie po całym komputerze
+- Mapa miejsca na dysku i największe pliki
+- Duplikaty
+- Porządki w Pobranych
+- Zmiana nazw wielu plików naraz
+- Cofanie Ctrl+Z
+
+### System
+- Domyślny eksplorator zamiast windowsowego
+- Dyski: wolne miejsce, SSD czy HDD, zmiana nazwy i formatowanie
+- Przeciąganie plików na Discorda i do innych programów
+- Pakowanie ZIP, rozpakowywanie ZIP, RAR i 7z
+- Skrót Win+Alt+E i natychmiastowe otwieranie z tła
