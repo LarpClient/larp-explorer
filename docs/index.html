@@ -84,6 +84,30 @@ kbd{font:12px/1 ui-monospace,Consolas,monospace;border:1px solid var(--line);bor
 .log article::before{display:none}
 .log li{--q:1;opacity:var(--q);transform:translateX(calc((1 - var(--q))*-26px))}
 .grow{--p:1;transform:scale(calc(.78 + .22*var(--p)));opacity:calc(.25 + .75*var(--p))}
+/* krótsza strona */
+section{padding:56px 0}
+.panel{padding-block:56px;margin-bottom:24px}
+.hero{padding-top:92px}
+.hero img.logo{width:84px}
+.hero h1{font-size:clamp(40px,7vw,80px);margin-top:8px}
+.hero .sub{margin:12px auto 22px}
+.stage{margin-top:40px}
+.nums{margin-top:44px}
+.grid,.log{margin-top:28px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.tile{padding:18px 20px}
+.side-scroll{height:210vh;padding:0}
+.log{gap:12px}
+.log article{padding:18px 24px}
+.log article::before{display:none}
+.log h4{margin:12px 0 6px}
+.log summary{list-style:none;cursor:pointer}
+.log summary::-webkit-details-marker{display:none}
+.log summary header::after{content:"+";margin-left:auto;font-size:28px;color:var(--gold);transition:rotate .35s var(--ease)}
+.log details[open] summary header::after{rotate:45deg}
+.log details header b{font-size:24px}
+.log details[open]{animation:open .45s var(--ease)}
+@keyframes open{from{opacity:.4;transform:translateY(-8px)}}
 /* tutorial */
 .tut{display:grid;grid-template-columns:7fr 5fr;gap:40px;margin-top:50px;align-items:center}
 .demo{position:relative;aspect-ratio:16/10;border:1px solid var(--line);border-radius:18px;background:#0e0e0e;color:#eee;overflow:hidden;font-size:clamp(9px,1.3vw,13px);box-shadow:0 34px 80px rgba(0,0,0,.3)}
@@ -216,24 +240,28 @@ h2 .w{display:inline-block;--q:1;opacity:calc(.12 + .88*var(--q));transform:tran
 
 <div class="tape" style="--tilt:-2deg" data-dir="1"><div><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span></div></div>
 
-<section id="pokaz" class="wrap">
-  <div class="show">
-    <div class="steps">
-      <article data-img="0"><h3>Widzisz, co ile waży.</h3><p>Rozmiary folderów liczą się w tle na wszystkich rdzeniach i zostają zapamiętane. Pasek pod liczbą od razu pokazuje, co jest największe.</p></article>
-      <article data-img="1"><h3>Spacja i już patrzysz.</h3><p>Zdjęcie, film albo tekst na całe okno, bez otwierania programu. Strzałkami przeskakujesz dalej.</p></article>
-      <article data-img="2"><h3>Mapa miejsca na dysku.</h3><p>Im większy kwadrat, tym więcej zjada. Obok lista największych plików, jedno kliknięcie i jesteś przy nich.</p></article>
-      <article data-img="3"><h3>Szkło albo czerń i biel.</h3><p>Przezroczyste, szklane panele, a jak wolisz spokój, to zwykłe czarne lub białe tło. Ikony zostają kolorowe.</p></article>
-    </div>
-    <div class="screens">
-      <img class="on" src="img/lista.webp" alt="Lista plików">
-      <img src="img/podglad.webp" alt="Szybki podgląd zdjęcia">
-      <img src="img/mapa.webp" alt="Mapa miejsca na dysku">
-      <img src="img/jasny.webp" alt="Jasny, czarno-biały styl">
-    </div>
+<section id="zmiany" class="panel wrap">
+  <h2 data-words>Co się zmieniało.</h2>
+    <div class="log">
+    <article><header><b>0.3.0</b><span>Narzędzia</span><em>najnowsza</em></header>
+      <h4>Nowe</h4><ul><li>Na Discorda: zmniejsza zdjęcie albo film i kopiuje do wklejenia</li><li>Konwerter: PNG, JPG, WebP, MP4, MP3</li><li>Sejf: folder zaszyfrowany hasłem (AES-256)</li><li>Telefon przez Wi-Fi z kodem QR</li><li>Porównywanie folderów i uzupełnianie braków</li><li>Kolorowe etykiety i historia schowka</li><li>Kolor akcentu, wielkość wierszy, własna tapeta</li><li>Instalator ze skrótem w menu Start i odinstalowaniem</li></ul>
+    </article>
+    <article><details><summary><header><b>0.2.0</b><span>Aktualizacje</span></header></summary>
+      <h4>Nowe</h4><ul><li>Program sam sprawdza przy starcie, czy jest nowsza wersja</li><li>Wielkie ostrzeżenie na środku z listą zmian</li><li>Aktualizacja jednym kliknięciem, z kontrolą sumy SHA-256</li><li>Po aktualizacji widać, co się zmieniło</li></ul>
+    </details></article>
+    <article><details><summary><header><b>0.1.1</b><span>Poprawka Win+E</span></header></summary>
+      <h4>Poprawione</h4><ul><li>Win+E działa także na nowszych kompilacjach Windows 11 (pomocnik w tle)</li></ul>
+    </details></article>
+    <article><details><summary><header><b>0.1.0</b><span>Pierwsze wydanie</span></header></summary>
+      <h4>Wygląd</h4><ul><li>Liquid Glass: przezroczyste, szklane okno z załamaniem światła i refleksami</li><li>Opcja załamywania na żywo tego, co leży pod oknem (Ctrl+Shift+S)</li><li>Styl czarno-biały z kolorowymi ikonami, motyw jasny i ciemny</li><li>Pływające paski, sprężyste menu, miniatury i ikony programów</li></ul>
+      <h4>Przeglądanie</h4><ul><li>Karty, dwa panele, ulubione i półka na pliki</li><li>Rozmiary folderów liczone w tle i zapamiętywane</li><li>Podgląd po prawej i szybki podgląd spacją</li><li>Ukrywanie i odkrywanie plików</li><li>Boczne przyciski myszy: wstecz i dalej</li></ul>
+      <h4>Szukanie i porządek</h4><ul><li>Szukanie po całym komputerze</li><li>Mapa miejsca na dysku i największe pliki</li><li>Duplikaty</li><li>Porządki w Pobranych</li><li>Zmiana nazw wielu plików naraz</li><li>Cofanie Ctrl+Z</li></ul>
+      <h4>System</h4><ul><li>Domyślny eksplorator zamiast windowsowego</li><li>Dyski: wolne miejsce, SSD czy HDD, zmiana nazwy i formatowanie</li><li>Przeciąganie plików na Discorda i do innych programów</li><li>Pakowanie ZIP, rozpakowywanie ZIP, RAR i 7z</li><li>Skrót Win+Alt+E i natychmiastowe otwieranie z tła</li></ul>
+    </details></article>
   </div>
 </section>
 
-<section class="side-scroll" aria-label="Zrzuty ekranu">
+<section id="pokaz" class="side-scroll" aria-label="Zrzuty ekranu">
   <div class="side-pin">
     <h2 class="wrap" data-words>Zobacz go z bliska.</h2>
     <div class="side-track">
@@ -244,7 +272,6 @@ h2 .w{display:inline-block;--q:1;opacity:calc(.12 + .88*var(--q));transform:tran
     </div>
   </div>
 </section>
-<div class="tape" style="--tilt:2deg" data-dir="-1"><div><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span><span>Liquid Glass</span><span>Win+E</span><span>Sejf</span><span>Telefon</span><span>Mapa miejsca</span><span>Ctrl+Z</span><span>Duplikaty</span><span>Konwerter</span><span>Discord</span><span>Etykiety</span></div></div>
 
 <section id="funkcje" class="panel wrap">
   <h2 data-words>Wszystko pod ręką.</h2>
@@ -297,28 +324,6 @@ h2 .w{display:inline-block;--q:1;opacity:calc(.12 + .88*var(--q));transform:tran
     </ol>
   </div>
   <p class="note reveal">Win+E pilnuje mały pomocnik, który startuje razem z Windowsem (bez okna, kilka MB pamięci). Nie działa tylko wtedy, gdy na wierzchu jest program uruchomiony jako administrator. Chcesz wrócić? W tym samym miejscu jest „Przywróć Eksplorator Windows”. Ikona Eksploratora na pasku zadań otwiera dalej zwykły Eksplorator, a Kosz i Panel sterowania też przy nim zostają.</p>
-</section>
-
-<section id="zmiany" class="panel wrap">
-  <h2 data-words>Co się zmieniało.</h2>
-  <p class="sub reveal" style="--i:1">Od pierwszego wydania do dziś. Najnowsze na górze.</p>
-  <div class="log">
-    <article><header><b>0.3.0</b><span>Narzędzia</span><em>najnowsza</em></header>
-      <h4>Nowe</h4><ul><li>Na Discorda: zmniejsza zdjęcie albo film i kopiuje do wklejenia</li><li>Konwerter: PNG, JPG, WebP, MP4, MP3</li><li>Sejf: folder zaszyfrowany hasłem (AES-256)</li><li>Telefon przez Wi-Fi z kodem QR</li><li>Porównywanie folderów i uzupełnianie braków</li><li>Kolorowe etykiety i historia schowka</li><li>Kolor akcentu, wielkość wierszy, własna tapeta</li><li>Instalator ze skrótem w menu Start i odinstalowaniem</li></ul>
-    </article>
-    <article><header><b>0.2.0</b><span>Aktualizacje</span></header>
-      <h4>Nowe</h4><ul><li>Program sam sprawdza przy starcie, czy jest nowsza wersja</li><li>Wielkie ostrzeżenie na środku z listą zmian</li><li>Aktualizacja jednym kliknięciem, z kontrolą sumy SHA-256</li><li>Po aktualizacji widać, co się zmieniło</li></ul>
-    </article>
-    <article><header><b>0.1.1</b><span>Poprawka Win+E</span></header>
-      <h4>Poprawione</h4><ul><li>Win+E działa także na nowszych kompilacjach Windows 11 (pomocnik w tle)</li></ul>
-    </article>
-    <article><header><b>0.1.0</b><span>Pierwsze wydanie</span></header>
-      <h4>Wygląd</h4><ul><li>Liquid Glass: przezroczyste, szklane okno z załamaniem światła i refleksami</li><li>Opcja załamywania na żywo tego, co leży pod oknem (Ctrl+Shift+S)</li><li>Styl czarno-biały z kolorowymi ikonami, motyw jasny i ciemny</li><li>Pływające paski, sprężyste menu, miniatury i ikony programów</li></ul>
-      <h4>Przeglądanie</h4><ul><li>Karty, dwa panele, ulubione i półka na pliki</li><li>Rozmiary folderów liczone w tle i zapamiętywane</li><li>Podgląd po prawej i szybki podgląd spacją</li><li>Ukrywanie i odkrywanie plików</li><li>Boczne przyciski myszy: wstecz i dalej</li></ul>
-      <h4>Szukanie i porządek</h4><ul><li>Szukanie po całym komputerze</li><li>Mapa miejsca na dysku i największe pliki</li><li>Duplikaty</li><li>Porządki w Pobranych</li><li>Zmiana nazw wielu plików naraz</li><li>Cofanie Ctrl+Z</li></ul>
-      <h4>System</h4><ul><li>Domyślny eksplorator zamiast windowsowego</li><li>Dyski: wolne miejsce, SSD czy HDD, zmiana nazwy i formatowanie</li><li>Przeciąganie plików na Discorda i do innych programów</li><li>Pakowanie ZIP, rozpakowywanie ZIP, RAR i 7z</li><li>Skrót Win+Alt+E i natychmiastowe otwieranie z tła</li></ul>
-    </article>
-  </div>
 </section>
 
 <section id="pobierz" class="panel wrap end">
@@ -446,6 +451,7 @@ function unfold(){
   }
 }
 addEventListener('resize', unfold);
+$('.log details').forEach(d => d.addEventListener('toggle', () => { unfold(); if(d.open) d.querySelectorAll('li').forEach(li => li.style.setProperty('--q', 1)); }));
 
 // liczniki i pojawianie się
 function count(el){
