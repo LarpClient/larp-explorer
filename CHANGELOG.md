@@ -1,5 +1,10 @@
 # Zmiany
 
+## 0.3.1
+- Naprawione: kopiowanie ścieżek i wklejanie tekstu działa ze schowkiem Windowsa
+- Ctrl+Shift+C kopiuje ścieżkę
+- Wklejenie ścieżki (Ctrl+V) przenosi do tego miejsca
+
 ## 0.3.0
 - Konwerter zdjęć, filmów i dźwięku pod prawym przyciskiem
 - "Na Discorda": zmniejsza plik i kopiuje go do wklejenia

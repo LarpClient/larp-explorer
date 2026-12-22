@@ -318,3 +318,32 @@ fn new_tools_open_and_labels_follow_the_file() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn path_can_be_copied_and_pasted() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-clip-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("Cel")).unwrap();
+    assert_eq!(pasted_path(&format!("\"{}\"\r\n", root.join("Cel").display())), Some(root.join("Cel")));
+    assert_eq!(pasted_path("zwykły tekst"), None);
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx: ctx.clone(), app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    sim.app.tab_mut().select_only(root.join("Cel"));
+    let press = Event::Key {
+        key: Key::C,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
+    };
+    let input = RawInput { events: vec![press], time: Some(9.0), ..Default::default() };
+    let app = &mut sim.app;
+    let mut output = ctx.run_ui(input, |ui| app.frame(ui));
+    output.textures_delta.clear();
+    let copied = format!("{:?}", output.platform_output.commands);
+    assert!(copied.contains("Cel"), "{copied}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+

@@ -233,6 +233,13 @@ impl Default for Settings {
     }
 }
 
+/// Ścieżka ze schowka, także w cudzysłowie ("Kopiuj jako ścieżkę").
+fn pasted_path(text: &str) -> Option<PathBuf> {
+    let line = text.lines().next()?.trim().trim_matches('"');
+    let path = PathBuf::from(line);
+    (path.is_absolute() && path.exists()).then_some(path)
+}
+
 fn settings_file() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| ".".into());
     base.join("LarpExplorer").join("settings.json")
@@ -1228,6 +1235,9 @@ impl App {
                 "Okno widać na streamie i nagraniach"
             });
         }
+        if hit(ctrl_shift, Key::C) {
+            self.actions.push(Action::CopyPath);
+        }
         if hit(ctrl_shift, Key::V) {
             self.open_extra(ui::extras::Extra::Clipboard);
         }
@@ -1327,7 +1337,16 @@ impl App {
             match event {
                 egui::Event::Copy => self.actions.push(Action::Copy),
                 egui::Event::Cut => self.actions.push(Action::Cut),
-                egui::Event::Paste(_) => self.actions.push(Action::Paste),
+                egui::Event::Paste(text) => match pasted_path(text) {
+                    Some(path) if !shell::clipboard_has_files() => {
+                        if path.is_dir() {
+                            self.actions.push(Action::Go(Place::Dir(path)));
+                        } else if let Some(parent) = path.parent() {
+                            self.actions.push(Action::Show(parent.to_path_buf(), path.clone()));
+                        }
+                    }
+                    _ => self.actions.push(Action::Paste),
+                },
                 _ => {}
             }
         }

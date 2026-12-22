@@ -16,6 +16,8 @@ Budowanie: `cargo build --release` · testy: `cargo test`
 | Ctrl+L | wpisanie ścieżki |
 | Ctrl+T / Ctrl+W / Ctrl+Shift+T | nowa / zamknij / przywróć kartę |
 | Ctrl+C / X / V | kopiuj, wytnij, wklej (wspólny schowek z Eksploratorem) |
+| Ctrl+Shift+C | kopiuj ścieżkę |
+| Ctrl+V z samą ścieżką w schowku | skok w to miejsce |
 | F2 / Del / Shift+Del | zmień nazwę / do kosza / usuń na zawsze |
 | Ctrl+Shift+N | nowy folder |
 | Ctrl+Shift+A | dodaj na półkę |

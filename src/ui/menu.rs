@@ -94,7 +94,7 @@ impl App {
                 if item(ui, theme::PIN, "Przypnij do ulubionych", "") {
                     chosen.push(Action::Pin(dir.clone()));
                 }
-                if item(ui, theme::LINK, "Kopiuj ścieżkę", "") {
+                if item(ui, theme::LINK, "Kopiuj ścieżkę", "Ctrl+Shift+C") {
                     chosen.push(Action::CopyPath);
                 }
                 if item(ui, theme::INFO, "Właściwości", "Alt+Enter") {
@@ -212,7 +212,7 @@ impl App {
             if item(ui, theme::SHELF, "Dodaj na półkę", "Ctrl+Shift+A") {
                 chosen.push(Action::AddToShelf);
             }
-            if item(ui, theme::LINK, "Kopiuj ścieżkę", "") {
+            if item(ui, theme::LINK, "Kopiuj ścieżkę", "Ctrl+Shift+C") {
                 chosen.push(Action::CopyPath);
             }
             if item(ui, theme::EXTERNAL, "Pokaż w Eksploratorze Windows", "") {

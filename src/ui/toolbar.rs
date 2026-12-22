@@ -128,6 +128,10 @@ impl App {
             let response = ui.put(rect.shrink2(vec2(10.0, 0.0)), edit);
             if std::mem::take(&mut self.focus_path) {
                 response.request_focus();
+                let mut state = egui::TextEdit::load_state(ui.ctx(), response.id).unwrap_or_default();
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
+                state.cursor.set_char_range(Some(all));
+                state.store(ui.ctx(), response.id);
             } else if response.lost_focus() {
                 if ui.input(|i| i.key_pressed(Key::Enter)) {
                     let raw = text.trim().trim_matches('"').to_string();
