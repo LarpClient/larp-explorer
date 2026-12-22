@@ -6,6 +6,7 @@ mod compare;
 mod install;
 mod media;
 mod phone;
+mod remove;
 mod vault;
 mod backdrop;
 mod default_app;
@@ -288,6 +289,8 @@ pub enum Action {
     /// przejdź do folderu i zaznacz plik
     Show(PathBuf, PathBuf),
     Recycle(Vec<PathBuf>),
+    /// na zawsze; Windows sam pyta o potwierdzenie
+    Erase(Vec<PathBuf>),
     DragOut(Vec<PathBuf>),
     Label(Option<u8>),
     Extra(Tool),
@@ -300,6 +303,7 @@ pub enum Tool {
     Convert(PathBuf),
     Vault(PathBuf, bool),
     Phone,
+    Remove(PathBuf),
 }
 
 pub enum Dialog {
@@ -859,6 +863,7 @@ impl App {
                 }
             }
             Action::Recycle(files) => self.operate(shell::Op::Recycle(files), ctx),
+            Action::Erase(files) => self.operate(shell::Op::Delete(files), ctx),
             Action::RenameDrive(path) => {
                 if let Some(letter) = shell::drive_letter(&path.to_string_lossy()) {
                     // etykieta bez dopisanej litery "(D:)"
@@ -895,6 +900,10 @@ impl App {
                     delete: false,
                 }),
                 Tool::Phone => self.open_phone(ctx),
+                Tool::Remove(path) => {
+                    let plan = remove::plan(&path);
+                    self.open_extra(ui::extras::Extra::Remove { plan, forever: false });
+                }
             },
             Action::DragOut(files) => {
                 egui::DragAndDrop::clear_payload(ctx);

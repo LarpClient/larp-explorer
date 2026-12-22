@@ -39,11 +39,10 @@ pub fn install_copy() -> std::io::Result<PathBuf> {
     }
     if std::fs::copy(&current, &target).is_err() {
         // stara kopia działa: odsuń ją na bok i skopiuj ponownie
-        let old = dir.join("LarpExplorer.old.exe");
-        let _ = std::fs::remove_file(&old);
-        std::fs::rename(&target, &old)?;
+        crate::update::set_aside(&target)?;
         std::fs::copy(&current, &target)?;
     }
+    crate::update::sweep(&target);
     Ok(target)
 }
 

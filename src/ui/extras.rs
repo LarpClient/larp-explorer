@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 use eframe::egui::{self, Color32, Sense, Ui, vec2};
 
 use super::overlay::{Overlay, line, title};
-use crate::{Action, App, compare, fsx, media, phone, shell, theme, undo::Undo, vault};
+use crate::{Action, App, compare, fsx, media, phone, remove, shell, theme, undo::Undo, vault};
 
 pub enum Extra {
     Convert(PathBuf),
@@ -15,6 +15,7 @@ pub enum Extra {
     Phone(phone::Server),
     Compare { left: PathBuf, right: String, result: Option<(PathBuf, compare::Diff)>, waiting: Option<Receiver<compare::Diff>>, newer: bool },
     Clipboard,
+    Remove { plan: remove::Plan, forever: bool },
     Labels(Option<u8>),
 }
 
@@ -85,6 +86,7 @@ impl App {
             Extra::Phone(server) => phone_view(ui, server, close),
             Extra::Compare { left, right, result, waiting, newer } => self.compare_view(ui, left, right, result, waiting, newer, close),
             Extra::Clipboard => self.clipboard_view(ui, close),
+            Extra::Remove { plan, forever } => self.remove_view(ui, plan, forever, close),
             Extra::Labels(filter) => self.labels_view(ui, filter, close),
         }
     }
@@ -277,6 +279,45 @@ impl App {
                         line(ui, files.first().is_some_and(|f| f.is_dir()), &name, &from, "");
                     });
                 });
+            }
+        });
+    }
+
+    fn remove_view(&mut self, ui: &mut Ui, plan: &mut remove::Plan, forever: &mut bool, close: &mut bool) {
+        title(ui, &format!("Usuń całkowicie: {}", plan.name), close);
+        if plan.items.is_empty() {
+            ui.label("Tego nie da się tak usunąć: to folder systemowy albo wspólny dla wielu programów.");
+            return;
+        }
+        if let Some(command) = &plan.uninstaller {
+            ui.label("Ten program ma własny deinstalator. Uruchom go najpierw, a potem wróć po resztki.");
+            if ui.button("Uruchom deinstalator programu").clicked() {
+                // polecenie z rejestru może mieć argumenty, więc przez wiersz poleceń
+                use std::os::windows::process::CommandExt;
+                let started = std::process::Command::new("cmd.exe").raw_arg(format!("/c \"{command}\"")).creation_flags(0x0800_0000).spawn();
+                if started.is_err() {
+                    self.say("Nie udało się uruchomić deinstalatora.");
+                }
+                *close = true;
+            }
+            ui.add_space(6.0);
+        }
+        ui.label(egui::RichText::new("Sprawdź listę i odznacz to, co chcesz zostawić (np. zapisy gier w ustawieniach).").color(theme::muted()));
+        if !plan.autostart.is_empty() {
+            ui.label(egui::RichText::new(format!("Usunę też z autostartu: {}", plan.autostart.join(", "))).color(theme::muted()));
+        }
+        ui.checkbox(forever, "Omiń kosz i usuń na zawsze");
+        let picked: Vec<PathBuf> = plan.items.iter().filter(|i| i.checked).map(|i| i.path.clone()).collect();
+        let label = format!("Usuń zaznaczone ({})", picked.len());
+        if ui.add_enabled(!picked.is_empty(), egui::Button::new(egui::RichText::new(label).color(RED))).clicked() {
+            remove::remove_autostart(&plan.autostart);
+            self.actions.push(if *forever { Action::Erase(picked) } else { Action::Recycle(picked) });
+            *close = true;
+        }
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            for item in &mut plan.items {
+                ui.checkbox(&mut item.checked, format!("{}:  {}", item.why, item.path.display()));
             }
         });
     }

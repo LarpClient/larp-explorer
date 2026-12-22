@@ -1,5 +1,9 @@
 # Zmiany
 
+## 0.4.0
+- "Usuń całkowicie": program razem z folderem, skrótami, autostartem i resztkami w AppData, po zatwierdzeniu listy
+- Naprawione: otwarte okno starej wersji nie blokuje już aktualizacji kopii używanej przez Win+E
+
 ## 0.3.1
 - Naprawione: kopiowanie ścieżek i wklejanie tekstu działa ze schowkiem Windowsa
 - Ctrl+Shift+C kopiuje ścieżkę

@@ -347,3 +347,24 @@ fn path_can_be_copied_and_pasted() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn full_removal_shows_a_list_first() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-full-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("jakisprogram.exe"), "x").unwrap();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx, app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    sim.app.actions.push(Action::Extra(Tool::Remove(root.join("jakisprogram.exe"))));
+    for _ in 0..3 {
+        sim.step(vec![]);
+    }
+    sim.find("Usuń zaznaczone (1)");
+    sim.key(Key::Escape, Modifiers::NONE);
+    assert!(root.join("jakisprogram.exe").exists(), "samo otwarcie niczego nie usuwa");
+    std::fs::remove_dir_all(root).unwrap();
+}
+

@@ -194,6 +194,12 @@ impl App {
                     chosen.push(Action::Extra(Tool::Vault(e.path.clone(), true)));
                 }
             }
+            if let Some(e) = &single
+                && (e.dir || matches!(e.ext().as_str(), "exe" | "lnk"))
+                && item(ui, theme::BIN, "Usuń całkowicie (z resztkami)…", "")
+            {
+                chosen.push(Action::Extra(Tool::Remove(e.path.clone())));
+            }
             if item(ui, theme::LINK, "Wyślij na telefon (kod QR)", "") {
                 chosen.push(Action::Extra(Tool::Phone));
             }

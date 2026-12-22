@@ -84,7 +84,7 @@ pub fn uninstall() {
     // działający exe nie skasuje sam siebie, więc robi to cmd chwilę po zamknięciu
     const NO_WINDOW: u32 = 0x0800_0000;
     let script = format!(
-        "/c ping -n 4 127.0.0.1 >nul & del /q \"{0}\\LarpExplorer.exe\" \"{0}\\LarpExplorer.old\" \"{0}\\LarpExplorer.old.exe\" & rmdir \"{0}\"",
+        "/c ping -n 4 127.0.0.1 >nul & del /q \"{0}\\LarpExplorer*\" & rmdir \"{0}\"",
         dir.display()
     );
     let _ = std::process::Command::new("cmd.exe").raw_arg(script).creation_flags(NO_WINDOW).spawn();

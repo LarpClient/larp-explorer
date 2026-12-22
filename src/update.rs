@@ -111,10 +111,31 @@ fn sha256(file: &Path) -> Option<String> {
         .find(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// Odsuwa (być może działający) plik na bok pod wolną nazwą `….old…`, żeby w jego miejsce wejść mógł nowy.
+/// Stała nazwa nie wystarczy: poprzednia stara wersja też może jeszcze działać.
+pub fn set_aside(target: &Path) -> std::io::Result<PathBuf> {
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let dir = target.parent().unwrap_or(target);
+    let old = crate::shell::free_name(dir, &format!("{stem}.old"), "exe");
+    std::fs::rename(target, &old)?;
+    Ok(old)
+}
+
+/// Kasuje odłożone stare wersje; te, które jeszcze działają, zostaną na następny raz.
+pub fn sweep(target: &Path) {
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let prefix = format!("{stem}.old");
+    let Some(Ok(list)) = target.parent().map(std::fs::read_dir) else { return };
+    for item in list.flatten() {
+        if item.file_name().to_string_lossy().to_lowercase().starts_with(&prefix) {
+            let _ = std::fs::remove_file(item.path());
+        }
+    }
+}
+
 /// Pobiera wydanie i podmienia nim `target` (działający exe da się przemianować).
 pub fn install(release: &Release, target: &Path) -> Result<(), String> {
     let fresh = target.with_extension("new");
-    let old = target.with_extension("old");
     let done = (|| {
         let status = system("curl.exe")
             .args(["-sS", "-L", "--fail", "--max-time", "600", "-A", "LarpExplorer", "-o"])
@@ -129,8 +150,8 @@ pub fn install(release: &Release, target: &Path) -> Result<(), String> {
         if (release.size > 0 && length != release.size) || sha256(&fresh).as_deref() != Some(release.sha256.as_str()) {
             return Err("Pobrany plik jest uszkodzony (suma kontrolna się nie zgadza).".to_string());
         }
-        let _ = std::fs::remove_file(&old);
-        std::fs::rename(target, &old).map_err(|e| format!("Nie da się podmienić programu: {e}"))?;
+        sweep(target);
+        let old = set_aside(target).map_err(|e| format!("Nie da się podmienić programu: {e}"))?;
         std::fs::rename(&fresh, target).map_err(|e| {
             let _ = std::fs::rename(&old, target);
             format!("Nie da się podmienić programu: {e}")
@@ -145,7 +166,7 @@ pub fn install(release: &Release, target: &Path) -> Result<(), String> {
 /// Sprzątanie po poprzedniej aktualizacji.
 pub fn cleanup() {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = std::fs::remove_file(exe.with_extension("old"));
+        sweep(&exe);
     }
 }
 
@@ -171,4 +192,26 @@ mod tests {
         assert_eq!(read("{}", "404", "0.1.0"), State::NoReleases);
         assert_eq!(read("nie json", "200", "0.1.0"), State::Failed);
     }
+
+    #[test]
+    fn old_copy_still_running_does_not_block_the_next_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("lx-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("LarpExplorer.exe");
+        std::fs::write(dir.join("LarpExplorer.old.exe"), "bardzo stara").unwrap();
+        std::fs::write(&target, "stara").unwrap();
+        // zablokowany plik udaje działający program
+        let busy = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("LarpExplorer.old.exe")).unwrap();
+        sweep(&target);
+        let moved = set_aside(&target).unwrap();
+        assert!(!target.exists() && moved.exists() && moved != dir.join("LarpExplorer.old.exe"));
+        drop(busy);
+        std::fs::write(&target, "nowa").unwrap();
+        sweep(&target);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
+
