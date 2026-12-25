@@ -17,6 +17,7 @@ pub enum Extra {
     Clipboard,
     Remove { plan: remove::Plan, forever: bool },
     Labels(Option<u8>),
+    Locks(super::edit::Locks),
 }
 
 pub const LABELS: [(&str, Color32); 6] = [
@@ -88,6 +89,7 @@ impl App {
             Extra::Clipboard => self.clipboard_view(ui, close),
             Extra::Remove { plan, forever } => self.remove_view(ui, plan, forever, close),
             Extra::Labels(filter) => self.labels_view(ui, filter, close),
+            Extra::Locks(locks) => self.locks_view(ui, locks, close),
         }
     }
 

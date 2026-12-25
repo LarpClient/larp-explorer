@@ -177,6 +177,16 @@ impl App {
                 chosen.push(Action::GroupIntoFolder);
             }
             line(ui);
+            if let Some(e) = &single
+                && !e.dir
+                && super::preview::TEXTUAL.contains(&e.ext().as_str())
+                && item(ui, theme::RENAME, "Edytuj tutaj", "F4")
+            {
+                chosen.push(Action::Extra(Tool::Edit(e.path.clone())));
+            }
+            if item(ui, theme::INFO, "Kto to blokuje?", "") {
+                chosen.push(Action::Extra(Tool::Locks(picked.clone())));
+            }
             if let Some(e) = &single {
                 if !e.dir && item(ui, theme::OPENWITH, "Otwórz za pomocą…", "") {
                     chosen.push(Action::OpenWith(e.path.clone()));

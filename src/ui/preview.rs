@@ -7,9 +7,10 @@ use eframe::egui::{self, Rect, Sense, Ui, pos2, vec2};
 
 use crate::{Action, App, Place, fsx, fsx::Entry, theme};
 
-const TEXTUAL: &[&str] = &[
+pub(super) const TEXTUAL: &[&str] = &[
     "txt", "md", "json", "toml", "yaml", "yml", "ini", "log", "csv", "rs", "py", "js", "ts", "lua", "luau", "java",
-    "c", "cpp", "h", "html", "css", "xml", "bat", "cmd", "ps1", "sh",
+    "c", "cpp", "h", "html", "css", "xml", "bat", "cmd", "ps1", "sh", "tsx", "jsx", "mjs", "cs", "go", "php", "sql", "hpp",
+    "kt", "swift", "scss", "htm", "svg", "cfg", "conf", "env", "properties", "psm1",
 ];
 
 fn head(path: &Path) -> String {
@@ -67,6 +68,13 @@ fn info(ui: &mut Ui, icon: &str, label: &str, value: &str) {
 
 impl App {
     pub(super) fn preview(&mut self, ui: &mut Ui) {
+        if self.editor.is_some() {
+            // duży edytor jest w osobnym okienku
+            if !self.editor_modal() {
+                self.editor_view(ui, false);
+            }
+            return;
+        }
         // dane bieżącego folderu czytamy raz, a nie w każdej klatce (na dysku sieciowym to przycina)
         if let Some(dir) = self.tab().dir()
             && self.tab().selected.is_empty()
@@ -102,7 +110,8 @@ impl App {
             } else if !in_bin && TEXTUAL.contains(&ext.as_str()) {
                 let text = self.texts.entry(entry.path.clone()).or_insert_with(|| head(&entry.path));
                 let inner = art.shrink(10.0);
-                let galley = ui.painter().layout(text.clone(), egui::FontId::monospace(9.5), theme::muted(), f32::INFINITY);
+                let job = crate::highlight::job(text, &ext, 9.5, theme::dark(), theme::muted(), inner.width());
+                let galley = ui.painter().layout_job(job);
                 ui.painter_at(inner).galley(inner.min, galley, theme::muted());
             } else {
                 let icon = Rect::from_center_size(art.center(), vec2(72.0, 72.0));
@@ -142,6 +151,12 @@ impl App {
                     }
                     if theme::icon_button(ui, theme::EXTERNAL, "Otwórz", true).clicked() {
                         self.actions.push(Action::Open(p.clone()));
+                    }
+                    if !entry.dir
+                        && TEXTUAL.contains(&ext.as_str())
+                        && theme::icon_button(ui, theme::RENAME, "Edytuj tutaj (F4)", true).clicked()
+                    {
+                        self.actions.push(Action::Extra(crate::Tool::Edit(p.clone())));
                     }
                 });
             }

@@ -1,6 +1,6 @@
 [package]
 name = "larp-explorer"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 
 [dependencies]
@@ -32,6 +32,7 @@ windows = { version = "0.62", features = [
     "Win32_System_IO",
     "Win32_System_Ioctl",
     "Win32_System_Ole",
+    "Win32_System_RestartManager",
     "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_UI_Controls",

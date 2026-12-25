@@ -96,7 +96,16 @@ pub fn run(op: Op, done: Sender<Done>, ctx: egui::Context) {
         init_com();
         let plan = Undo::plan(&op);
         let error = run_blocking(&op).err().map(|e| e.message());
-        let _ = done.send(Done { error, undo: plan.and_then(Undo::happened), note: None });
+        // po kasowaniu coś zostało: sprawdź, czy ktoś to trzyma
+        let locked = match &op {
+            Op::Recycle(src) | Op::Delete(src) => {
+                let left: Vec<PathBuf> = src.iter().filter(|p| p.exists()).cloned().collect();
+                let found = if left.is_empty() { Vec::new() } else { crate::lock::who(&left).unwrap_or_default() };
+                (!found.is_empty()).then_some((left, found))
+            }
+            _ => None,
+        };
+        let _ = done.send(Done { error, undo: plan.and_then(Undo::happened), note: None, locked });
         ctx.request_repaint();
     });
 }

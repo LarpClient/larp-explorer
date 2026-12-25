@@ -3,6 +3,9 @@
 
 mod agent;
 mod compare;
+mod editor;
+mod highlight;
+mod lock;
 mod install;
 mod media;
 mod phone;
@@ -450,6 +453,9 @@ pub enum Tool {
     Vault(PathBuf, bool),
     Phone,
     Remove(PathBuf),
+    Edit(PathBuf),
+    /// "Kto to blokuje?"
+    Locks(Vec<PathBuf>),
 }
 
 pub enum Dialog {
@@ -499,6 +505,9 @@ pub struct App {
     pub sizes: fsx::Sizes,
     pub thumbs: shell::Thumbs,
     pub texts: HashMap<PathBuf, String>,
+    /// plik otwarty do edycji
+    pub editor: Option<editor::Doc>,
+    pub editor_big: bool,
     pub dimensions: HashMap<PathBuf, Option<(u32, u32)>>,
     pub drives: Vec<shell::Drive>,
     pub update: update::State,
@@ -605,6 +614,8 @@ impl App {
             sizes: fsx::Sizes::new(egui.clone()),
             thumbs: shell::Thumbs::new(egui.clone()),
             texts: HashMap::new(),
+            editor: None,
+            editor_big: false,
             dimensions: HashMap::new(),
             drives: Vec::new(),
             update: update::State::Idle,
@@ -681,6 +692,11 @@ impl App {
     }
 
     pub fn install_update(&mut self) {
+        if self.editor.as_ref().is_some_and(|d| d.dirty) {
+            self.update_prompt = false;
+            self.say("Najpierw zapisz albo porzuć zmiany w otwartym pliku.");
+            return;
+        }
         let update::State::Available(release) = self.update.clone() else { return };
         let (tx, rx) = channel();
         let ctx = self.egui.clone();
@@ -858,7 +874,7 @@ impl App {
         std::thread::spawn(move || {
             shell::init_com();
             let (note, undo) = work();
-            let _ = done.send(undo::Done { error: None, undo, note: Some(note) });
+            let _ = done.send(undo::Done { error: None, undo, note: Some(note), locked: None });
             ctx.request_repaint();
         });
     }
@@ -874,7 +890,7 @@ impl App {
                 Ok(note) => (None, Some(note)),
                 Err(e) => (Some(e.to_string()), None),
             };
-            let _ = done.send(undo::Done { error, undo: None, note });
+            let _ = done.send(undo::Done { error, undo: None, note, locked: None });
             ctx.request_repaint();
         });
     }
@@ -1071,6 +1087,8 @@ impl App {
                     delete: false,
                 }),
                 Tool::Phone => self.open_phone(ctx),
+                Tool::Edit(path) => self.edit(&path),
+                Tool::Locks(paths) => self.open_locks(ui::Locks::scan(paths, ctx)),
                 Tool::Remove(path) => {
                     let plan = remove::plan(&path);
                     self.open_extra(ui::extras::Extra::Remove { plan, forever: false });
@@ -1221,7 +1239,7 @@ impl App {
         self.busy += 1;
         let (done, ctx) = (self.op_done.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = done.send(undo::Done { error: work().err().map(|e| e.to_string()), undo: None, note: None });
+            let _ = done.send(undo::Done { error: work().err().map(|e| e.to_string()), undo: None, note: None, locked: None });
             ctx.request_repaint();
         });
     }
@@ -1231,6 +1249,11 @@ impl App {
             self.busy = self.busy.saturating_sub(1);
             if let Some(step) = done.undo {
                 self.remember(step);
+            }
+            if let Some((paths, found)) = done.locked
+                && self.overlay.is_none()
+            {
+                self.open_locks(ui::Locks::ready(paths, found));
             }
             match done.error {
                 Some(e) => self.say(e),
@@ -1325,6 +1348,14 @@ impl App {
             self.look_head = None;
             self.thumbs.drop_in(&dir);
             self.sizes.invalidate(&dir);
+            // otwarty w edytorze, ale nietknięty: pokaż nową treść
+            if let Some(doc) = &self.editor
+                && !doc.dirty
+                && doc.path.parent() == Some(dir.as_path())
+                && doc.changed_outside()
+            {
+                self.editor = editor::Doc::open(&doc.path).ok();
+            }
             for tab in &mut self.tabs {
                 if tab.dir() == Some(dir.as_path()) {
                     tab.dirty = true;
@@ -1427,7 +1458,8 @@ impl App {
             return;
         }
         let updating = self.update_prompt || self.settings.updated_from.is_some();
-        if updating || self.dialog.is_some() || ctx.egui_wants_keyboard_input() {
+        // duży edytor zasłania listę: Delete nie może kasować plików pod spodem
+        if updating || self.dialog.is_some() || self.editor_modal() || ctx.egui_wants_keyboard_input() {
             return;
         }
         if self.menu.is_some() {
@@ -1524,6 +1556,11 @@ impl App {
         }
         if hit(Modifiers::NONE, Key::F2) {
             self.actions.push(Action::Rename);
+        }
+        if hit(Modifiers::NONE, Key::F4)
+            && let Some(p) = self.tab().cursor.clone().filter(|p| p.is_file() && self.tab().place != Place::Bin)
+        {
+            self.actions.push(Action::Extra(Tool::Edit(p)));
         }
         if hit(Modifiers::NONE, Key::F5) {
             self.actions.push(Action::Refresh);
@@ -1687,6 +1724,14 @@ impl App {
         }
         self.poll(&ctx);
         self.keys(&ctx);
+        // nietknięty edytor zamyka się, gdy zaznaczysz coś innego
+        if let Some(doc) = &self.editor
+            && !doc.dirty
+            && !self.editor_modal()
+            && !(self.tab().selected.len() == 1 && self.tab().selected.contains(&doc.path))
+        {
+            self.editor = None;
+        }
         self.draw(root);
         for action in std::mem::take(&mut self.actions) {
             self.apply(action, &ctx);
@@ -1792,7 +1837,16 @@ impl eframe::App for App {
         if ctx.input(|i| i.viewport().close_requested()) {
             self.sizes.save_now();
             self.save();
-            if self.settings.resident && self.ipc.is_some() && !self.restarting {
+            let hides = self.settings.resident && self.ipc.is_some() && !self.restarting;
+            if !hides && self.editor.as_ref().is_some_and(|d| d.dirty) {
+                // zamknięcie nie może po cichu zgubić pisania
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.editor_big = true;
+                if let Some(doc) = &mut self.editor {
+                    doc.leaving = true;
+                }
+                ctx.request_repaint();
+            } else if hides {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 unsafe {
                     let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(self.hwnd, windows::Win32::UI::WindowsAndMessaging::SW_HIDE);

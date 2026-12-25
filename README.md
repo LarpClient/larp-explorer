@@ -22,6 +22,7 @@ Budowanie: `cargo build --release` · testy: `cargo test`
 | Ctrl+Shift+N | nowy folder |
 | Ctrl+Shift+A | dodaj na półkę |
 | Spacja | szybki podgląd |
+| F4 / Ctrl+S | edytuj plik tekstowy w panelu / zapisz |
 | Ctrl+Z | cofnij |
 | Ctrl+Shift+V | historia schowka |
 | Ctrl+Shift+F | szukaj na całym komputerze |

@@ -19,6 +19,8 @@ pub struct Done {
     pub undo: Option<Undo>,
     /// co powiedzieć po udanej robocie
     pub note: Option<String>,
+    /// czego nie dało się usunąć i kto to trzyma
+    pub locked: Option<(Vec<PathBuf>, Vec<crate::lock::Locker>)>,
 }
 
 pub fn now() -> i64 {

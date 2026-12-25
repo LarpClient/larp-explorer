@@ -259,7 +259,7 @@ impl App {
         let screen = ctx.content_rect();
         let size = match overlay {
             Overlay::Rename { .. } | Overlay::Tidy { .. } => vec2(520.0, 420.0),
-            Overlay::Extra(super::extras::Extra::Convert(_) | super::extras::Extra::Vault { .. }) => vec2(540.0, 340.0),
+            Overlay::Extra(super::extras::Extra::Convert(_) | super::extras::Extra::Vault { .. } | super::extras::Extra::Locks(_)) => vec2(540.0, 340.0),
             Overlay::Extra(super::extras::Extra::Phone(_)) => vec2(520.0, 520.0),
             _ => vec2(screen.width() - 90.0, screen.height() - 90.0),
         };

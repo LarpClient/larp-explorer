@@ -1,5 +1,9 @@
 # Zmiany
 
+## 0.5.0
+- "Kto to blokuje?": pokazuje programy trzymające plik lub folder i pozwala je zamknąć; wyskakuje samo, gdy czegoś nie da się usunąć
+- Edycja plików tekstowych w panelu podglądu (F4), z kolorami składni
+
 ## 0.4.1
 - Szybszy start i płynniejsza lista (mniej pracy w każdej klatce), duże foldery czytają się 2–3× szybciej
 - Kosz i uzupełnianie folderów po porównaniu nie przycinają okna

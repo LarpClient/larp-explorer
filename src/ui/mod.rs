@@ -1,6 +1,8 @@
 //! Układ okna: tło, pasek tytułu, panel boczny, lista, podgląd.
 
 mod dialogs;
+mod edit;
+pub use edit::Locks;
 pub mod extras;
 mod list;
 mod menu;
@@ -103,6 +105,7 @@ impl App {
         self.context_menu(&ctx);
         self.dialogs(&ctx);
         self.overlay_view(&ctx);
+        self.editor_window(&ctx);
         self.update_view(&ctx);
         self.drag_ghost(&ctx);
         self.toast(&ctx);

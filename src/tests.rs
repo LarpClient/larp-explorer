@@ -435,3 +435,56 @@ fn full_removal_shows_a_list_first() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+
+#[test]
+fn edit_in_panel_and_save() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-panel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("skrypt.py");
+    std::fs::write(&file, "print(1)\r\n").unwrap();
+    std::fs::write(root.join("inny.txt"), "x").unwrap();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx, app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    sim.step(vec![]);
+    let row = sim.find("skrypt.py");
+    sim.click(row, PointerButton::Primary);
+    sim.key(Key::F4, Modifiers::NONE);
+    assert!(sim.app.editor.is_some(), "F4 otwiera edytor w panelu");
+
+    // klik w pole tekstowe i pisanie
+    let text = sim.find("print(1)\n");
+    sim.click(text, PointerButton::Primary);
+    sim.step(vec![Event::Text("#".into())]);
+    assert!(sim.app.editor.as_ref().unwrap().dirty);
+    // Delete w polu kasuje znak, nie plik
+    sim.key(Key::Delete, Modifiers::NONE);
+    assert!(file.is_file());
+    // z niezapisanymi zmianami wybór innego pliku niczego nie gubi
+    sim.time += 1.0;
+    let other = sim.find("inny.txt");
+    sim.click(other, PointerButton::Primary);
+    assert!(sim.app.editor.as_ref().is_some_and(|d| d.dirty));
+
+    sim.key(Key::S, Modifiers::COMMAND);
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains('#') && saved.ends_with("\r\n"), "{saved:?}");
+    // po zapisie i przy innym zaznaczeniu edytor znika
+    sim.step(vec![]);
+    assert!(sim.app.editor.is_none());
+
+    sim.app.actions.push(Action::Extra(Tool::Locks(vec![file.clone()])));
+    sim.step(vec![]);
+    for _ in 0..200 {
+        if sim.step(vec![]).iter().any(|t| t.0 == "Sprawdź ponownie") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    sim.find("Żaden program nie trzyma tych plików.");
+    std::fs::remove_dir_all(&root).unwrap();
+}
