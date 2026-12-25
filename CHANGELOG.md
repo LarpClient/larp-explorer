@@ -1,5 +1,14 @@
 # Zmiany
 
+## 0.4.1
+- Szybszy start i płynniejsza lista (mniej pracy w każdej klatce), duże foldery czytają się 2–3× szybciej
+- Kosz i uzupełnianie folderów po porównaniu nie przycinają okna
+- Naprawione: Shift+Delete wycinał zamiast kasować na zawsze
+- Naprawione: Ctrl+V mógł wkleić pliki dwa razy albo wcale
+- Naprawione: "Więcej opcji" przy wynikach szukania mogło trafić w inny plik o tej samej nazwie
+- Naprawione: dwa otwarte okna nie nadpisują sobie ustawień i etykiet
+- Naprawione: godziny plików z czasu letniego i zimowego, spacja podczas pisania nazwy, resztki ZIP po nieudanym pakowaniu
+
 ## 0.4.0
 - "Usuń całkowicie": program razem z folderem, skrótami, autostartem i resztkami w AppData, po zatwierdzeniu listy
 - Naprawione: otwarte okno starej wersji nie blokuje już aktualizacji kopii używanej przez Win+E

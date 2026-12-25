@@ -168,7 +168,7 @@ impl App {
                 }
             }
             line(ui);
-            let all_hidden = picked.iter().all(|p| self.tab().entry(p).is_some_and(|e| e.hidden));
+            let all_hidden = self.tab().selection().iter().all(|e| e.hidden);
             let (icon, label) = if all_hidden { (theme::EYE, "Odkryj") } else { (theme::EYE_OFF, "Ukryj") };
             if item(ui, icon, label, "Ctrl+Shift+H") {
                 chosen.push(Action::SetHidden(!all_hidden));

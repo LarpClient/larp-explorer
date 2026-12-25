@@ -241,7 +241,7 @@ impl App {
     pub(super) fn status(&mut self, ui: &mut Ui, list: Rect) {
         let tab = self.tab();
         let shown = tab.visible(self.settings.hidden).len();
-        let picked: Vec<_> = tab.entries.iter().filter(|e| tab.selected.contains(&e.path)).collect();
+        let picked = tab.selection();
         let mut line = format!("Elementy: {shown}");
         if !picked.is_empty() {
             let total: u64 = picked
@@ -287,10 +287,18 @@ fn expand(raw: &str) -> PathBuf {
     if let Some(rest) = out.strip_prefix('~') {
         out = format!("{}{rest}", std::env::var("USERPROFILE").unwrap_or_default());
     }
-    while let Some(start) = out.find('%') {
+    // od miejsca za wstawioną wartością: zmienna z "%" w środku nie może zapętlić
+    let mut from = 0;
+    while let Some(start) = out[from..].find('%').map(|i| from + i) {
         let Some(len) = out[start + 1..].find('%') else { break };
-        let Ok(value) = std::env::var(&out[start + 1..start + 1 + len]) else { break };
-        out.replace_range(start..=start + len + 1, &value);
+        match std::env::var(&out[start + 1..start + 1 + len]) {
+            Ok(value) => {
+                out.replace_range(start..=start + len + 1, &value);
+                from = start + value.len();
+            }
+            // nieznana: jej drugi "%" może zaczynać następną
+            Err(_) => from = start + 1 + len,
+        }
     }
     if out.len() == 2 && out.ends_with(':') {
         out.push('\\');

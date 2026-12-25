@@ -17,9 +17,18 @@ pub enum Overlay {
     Map(MapView),
     Search(SearchView),
     Dupes(DupView),
-    Rename { files: Vec<PathBuf>, pattern: String, start: u32 },
+    Rename { files: Vec<PathBuf>, pattern: String, start: u32, plan: Option<RenamePlan> },
     Tidy { dir: PathBuf, plan: Vec<(PathBuf, PathBuf)> },
     Extra(super::extras::Extra),
+}
+
+/// Podgląd zmiany nazw dla (wzoru, numeru). Sprawdzanie pyta dysk o każdy plik,
+/// więc robimy je po zmianie, a nie w każdej klatce.
+pub struct RenamePlan {
+    pattern: String,
+    start: u32,
+    pairs: Vec<(PathBuf, PathBuf)>,
+    problem: Option<&'static str>,
 }
 
 pub struct MapView {
@@ -269,7 +278,7 @@ impl App {
                     }
                     Overlay::Search(view) => self.search_all(ui, view, &mut close),
                     Overlay::Dupes(view) => self.duplicates(ui, view, &mut close),
-                    Overlay::Rename { files, pattern, start } => self.batch_rename(ui, files, pattern, start, &mut close),
+                    Overlay::Rename { files, pattern, start, plan } => self.batch_rename(ui, files, pattern, start, plan, &mut close),
                     Overlay::Tidy { dir, plan } => self.tidy_view(ui, dir, plan, &mut close),
                     Overlay::Extra(extra) => self.extra_view(ui, extra, &mut close),
                 }
@@ -295,19 +304,26 @@ impl App {
         let ctx = ui.ctx().clone();
         let picture = !entry.dir && matches!(theme::file_color(&ext).1, theme::PICTURE | theme::VIDEO);
         let thumb = if picture || ext == "pdf" { self.thumbs.get(&ctx, &entry.path, 1600) } else { None };
-        let mut head = Vec::new();
-        if !entry.dir && thumb.is_none() && !picture {
+        // początek pliku czytamy raz, nie w każdej klatce
+        let wanted = !entry.dir && thumb.is_none() && !picture;
+        if wanted && self.look_head.as_ref().is_none_or(|h| h.0 != entry.path) {
+            let mut bytes = Vec::new();
             if let Ok(file) = std::fs::File::open(&entry.path) {
-                let _ = file.take(20_000).read_to_end(&mut head);
+                let _ = file.take(20_000).read_to_end(&mut bytes);
             }
+            self.look_head = Some((entry.path.clone(), bytes));
         }
+        let head: &[u8] = match &self.look_head {
+            Some((_, bytes)) if wanted => bytes,
+            _ => &[],
+        };
         if let Some(t) = thumb {
             let size = t.resolution_vec2();
             let fit = size * (area.width() / size.x).min(area.height() / size.y);
             egui::Image::new((t.id(), fit)).corner_radius(14.0).paint_at(ui, Rect::from_center_size(area.center(), fit));
         } else if !head.is_empty() && !head.contains(&0) {
             let inner = area.shrink(8.0);
-            let text = String::from_utf8_lossy(&head).into_owned();
+            let text = String::from_utf8_lossy(head).into_owned();
             let galley = ui.painter().layout(text, egui::FontId::monospace(12.5), theme::ink(), inner.width());
             ui.painter_at(inner).galley(inner.min, galley, theme::ink());
         } else {
@@ -535,7 +551,7 @@ impl App {
         });
     }
 
-    fn batch_rename(&mut self, ui: &mut Ui, files: &[PathBuf], pattern: &mut String, start: &mut u32, close: &mut bool) {
+    fn batch_rename(&mut self, ui: &mut Ui, files: &[PathBuf], pattern: &mut String, start: &mut u32, cache: &mut Option<RenamePlan>, close: &mut bool) {
         title(ui, &format!("Zmień nazwy: {}", files.len()), close);
         ui.label("Wzór ({n} to numer, {nazwa} to stara nazwa):");
         ui.add(egui::TextEdit::singleline(pattern).desired_width(f32::INFINITY));
@@ -543,8 +559,13 @@ impl App {
             ui.label("Numeruj od");
             ui.add(egui::DragValue::new(start));
         });
-        let plan = renamed(files, pattern, *start);
-        let problem = check(&plan);
+        if cache.as_ref().is_none_or(|c| c.pattern != *pattern || c.start != *start) {
+            let pairs = renamed(files, pattern, *start);
+            let problem = check(&pairs);
+            *cache = Some(RenamePlan { pattern: pattern.clone(), start: *start, pairs, problem });
+        }
+        let Some(RenamePlan { pairs: plan, problem, .. }) = cache else { return };
+        let problem = *problem;
         ui.add_space(6.0);
         for (from, to) in plan.iter().take(6) {
             let text = format!("{}  →  {}", fsx::display_name(from), fsx::display_name(to));
@@ -558,9 +579,9 @@ impl App {
             ui.label(egui::RichText::new(problem).color(Color32::from_rgb(235, 86, 86)));
         }
         if ui.add_enabled(problem.is_none(), egui::Button::new("Zmień nazwy")).clicked() {
-            match undo::rename_all(&plan) {
+            match undo::rename_all(plan) {
                 Ok(()) => {
-                    self.remember(Undo::Moves(plan.into_iter().map(|(from, to)| (to, from)).collect()));
+                    self.remember(Undo::Moves(plan.iter().map(|(from, to)| (to.clone(), from.clone())).collect()));
                     self.say("Zmienione. Ctrl+Z cofa.");
                 }
                 Err(e) => self.say(e.to_string()),

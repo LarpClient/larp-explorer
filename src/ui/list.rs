@@ -47,9 +47,9 @@ impl App {
             return;
         }
         // krótkie "wjechanie" zawartości po przejściu do folderu
-        let t = (self.tabs[index].shown_at.elapsed().as_secs_f32() / 0.14).min(1.0);
+        let t = (self.tabs[index].shown_at.elapsed().as_secs_f32() / 0.08).min(1.0);
         if t < 1.0 {
-            ui.multiply_opacity(0.25 + 0.75 * t);
+            ui.multiply_opacity(0.55 + 0.45 * t);
             ui.ctx().request_repaint();
         }
         let visible = self.tabs[index].visible(self.settings.hidden);
@@ -209,16 +209,7 @@ impl App {
     }
 
     fn rows(&mut self, ui: &mut Ui, index: usize, visible: &[usize]) {
-        // największy element: do niego odnoszą się paski przy rozmiarach
-        let entries = &self.tabs[index].entries;
-        self.largest = visible
-            .iter()
-            .map(|&i| {
-                let e = &entries[i];
-                if e.dir { self.sizes.known.get(&e.path).copied().unwrap_or(0) } else { e.size }
-            })
-            .max()
-            .unwrap_or(0);
+        self.largest = self.tabs[index].largest(self.settings.hidden, &self.sizes);
         self.scroller(ui, index, visible, (BARS + HEADER, theme::row() + 1.0, 1), |app, ui, n| {
             app.row(ui, index, visible, n);
             ui.add_space(1.0);
@@ -226,12 +217,13 @@ impl App {
     }
 
     fn row(&mut self, ui: &mut Ui, index: usize, visible: &[usize], n: usize) {
-        let entry = self.tabs[index].entries[visible[n]].clone();
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), theme::row()), Sense::click_and_drag());
         self.interact(ui, index, visible, n, &response);
         if !ui.is_rect_visible(rect) {
             return;
         }
+        // pożyczone, nie kopiowane: to się dzieje dla każdego wiersza w każdej klatce
+        let entry = &self.tabs[index].entries[visible[n]];
         let selected = self.tabs[index].selected.contains(&entry.path);
         let hover = ui.ctx().animate_bool_with_time(response.id, response.hovered(), 0.10);
         let body = rect.shrink2(vec2(3.0, 0.0));
@@ -321,12 +313,12 @@ impl App {
     }
 
     fn cell(&mut self, ui: &mut Ui, index: usize, visible: &[usize], n: usize) {
-        let entry = self.tabs[index].entries[visible[n]].clone();
         let (rect, response) = ui.allocate_exact_size(CELL, Sense::click_and_drag());
         self.interact(ui, index, visible, n, &response);
         if !ui.is_rect_visible(rect) {
             return;
         }
+        let entry = &self.tabs[index].entries[visible[n]];
         if self.tabs[index].selected.contains(&entry.path) {
             ui.painter().rect_filled(rect, 14.0, theme::selected());
         } else if response.hovered() {

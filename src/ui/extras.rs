@@ -230,12 +230,12 @@ impl App {
         if let Some((from, to, missing, to_right)) = todo {
             let replace: Vec<PathBuf> =
                 diff.changed.iter().filter(|c| *newer && c.1 == to_right).map(|c| c.0.clone()).collect();
-            let (made, failed) = compare::copy(&from, &to, &missing, &replace);
-            self.say(format!("Skopiowane: {}, nieudane: {failed}.", made.len()));
-            if !made.is_empty() {
-                self.remember(Undo::Created(made));
-            }
-            self.tabs.iter_mut().for_each(|t| t.dirty = true);
+            // w tle: duże foldery kopiują się długo, a okno ma żyć
+            self.job_undoable("Kopiuję…", ui.ctx(), move || {
+                let (made, failed) = compare::copy(&from, &to, &missing, &replace);
+                let note = format!("Skopiowane: {}, nieudane: {failed}.", made.len());
+                (note, (!made.is_empty()).then_some(Undo::Created(made)))
+            });
             *close = true;
         }
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {

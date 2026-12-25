@@ -52,6 +52,10 @@ impl App {
                     if (ui.add_enabled(ok, egui::Button::new("Zmień")).clicked() || enter && ok)
                         && let Some(target) = target
                     {
+                        // ta sama nazwa: nic do zrobienia i nic do cofania
+                        if target.as_os_str() == path.as_os_str() {
+                            done = true;
+                        } else {
                         match std::fs::rename(&*path, &target) {
                             Ok(()) => {
                                 self.remember(Undo::Moves(vec![(target.clone(), path.clone())]));
@@ -61,6 +65,7 @@ impl App {
                             Err(e) => self.say(format!("Nie udało się: {e}")),
                         }
                         done = true;
+                        }
                     }
                 }
                 Dialog::Create { dir, name, folder } => {

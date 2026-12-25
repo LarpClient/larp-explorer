@@ -194,7 +194,8 @@ pub fn open_target(hwnd: HWND, target: &str, params: &str) -> bool {
 }
 
 pub fn terminal(hwnd: HWND, dir: &Path) {
-    let args = HSTRING::from(format!("-d \"{}\\.\"", dir.display()));
+    // średnik rozdziela w `wt` polecenia, a w nazwie folderu jest zwykłym znakiem
+    let args = HSTRING::from(format!("-d \"{}\\.\"", dir.display().to_string().replace(';', "\\;")));
     if !execute(hwnd, PCWSTR::null(), &HSTRING::from("wt.exe"), Some(&args), Some(dir)) {
         execute(hwnd, PCWSTR::null(), &HSTRING::from("powershell.exe"), None, Some(dir));
     }
@@ -246,7 +247,10 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, 
 pub fn native_menu(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<()> {
     unsafe {
         let mut pidls: Vec<*mut ITEMIDLIST> = Vec::new();
-        for p in paths {
+        // menu działa w jednym folderze; z wyników szukania bierzemy tylko ten pierwszego,
+        // inaczej "Usuń" trafiłoby w plik o tej samej nazwie gdzie indziej
+        let folder = paths.first().and_then(|p| p.parent());
+        for p in paths.iter().filter(|p| p.parent() == folder) {
             let pidl = ILCreateFromPathW(&wide(p));
             if !pidl.is_null() {
                 pidls.push(pidl);
@@ -661,7 +665,11 @@ impl Thumbs {
         self.cache.retain(|key, _| key.0.parent() != Some(dir));
     }
 
+    /// Po zmianie folderu: zaległych z poprzedniego już nie generujemy.
     pub fn forget(&mut self) {
+        for key in self.ask.0.lock().unwrap().drain(..) {
+            self.cache.remove(&key);
+        }
         if self.cache.len() > 400 {
             self.cache.clear();
         }
@@ -672,6 +680,15 @@ impl Thumbs {
 
 pub fn compress(sources: &[PathBuf], target: &Path) -> anyhow::Result<()> {
     let file = std::fs::File::create_new(target)?;
+    let result = pack(file, sources, target);
+    if result.is_err() {
+        // połówka archiwum wyglądałaby jak udana kopia
+        let _ = std::fs::remove_file(target);
+    }
+    result
+}
+
+fn pack(file: std::fs::File, sources: &[PathBuf], target: &Path) -> anyhow::Result<()> {
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default().large_file(true);
     for source in sources {

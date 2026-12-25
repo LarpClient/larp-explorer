@@ -180,6 +180,73 @@ fn filtered_out_selection_is_not_acted_on() {
 
 
 #[test]
+fn ctrl_v_pastes_files_exactly_once() {
+    shell::init_com();
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, HWND::default(), None, None);
+    let v = |pressed| Event::Key { key: Key::V, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+    let mut pasted = |events: &[Event]| {
+        app.track_paste(events);
+        std::mem::take(&mut app.paste_files)
+    };
+    // same pliki w schowku: egui oddaje tylko puszczenie V (także gdy Ctrl puszczono wcześniej)
+    assert!(pasted(&[v(false)]));
+    // tekst w schowku: było zdarzenie Paste, więc drugi raz nie wklejamy
+    assert!(!pasted(&[Event::Paste("x".into())]));
+    assert!(!pasted(&[v(false)]));
+    // zwykłe naciśnięcie litery V
+    assert!(!pasted(&[v(true), v(false)]));
+    assert!(pasted(&[v(false)]));
+}
+
+/// Dwa okna programu nie kasują sobie nawzajem zmian w ustawieniach.
+#[test]
+fn settings_from_two_windows_are_merged() {
+    let file = std::env::temp_dir().join(format!("lx-set-{}.json", std::process::id()));
+    let base = r#"{"shelf": [], "row": 38}"#;
+    std::fs::write(&file, r#"{"shelf": ["a"], "row": 38}"#).unwrap();
+    assert!(write_settings(&file, base, r#"{"shelf": [], "row": 40}"#));
+    let got: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(got, serde_json::json!({"shelf": ["a"], "row": 40}));
+    std::fs::remove_file(file).unwrap();
+}
+
+/// Kosz czyta się w tle, a filtr i zaznaczenie widzą aktualną listę.
+#[test]
+fn bin_and_view_cache() {
+    shell::init_com();
+    let root = std::env::temp_dir().join(format!("lx-view-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("alfa.txt"), "1").unwrap();
+    std::fs::write(root.join("beta.txt"), "22").unwrap();
+    let ctx = egui::Context::default();
+    let app = App::new(&ctx, HWND::default(), Some(root.clone()), None);
+    let mut sim = Sim { ctx, app, time: 0.0 };
+    sim.app.settings = Settings::default();
+    sim.step(vec![]);
+    assert_eq!(sim.app.tab().visible(false).len(), 2);
+    sim.app.tab_mut().filter = "BET".into();
+    assert_eq!(sim.app.tab().visible(false).len(), 1, "filtr unieważnia pamięć");
+    sim.app.tab_mut().filter.clear();
+    // nowy plik pojawia się po odświeżeniu
+    std::fs::write(root.join("gamma.txt"), "333").unwrap();
+    sim.key(Key::F5, Modifiers::NONE);
+    sim.step(vec![]);
+    assert_eq!(sim.app.tab().visible(false).len(), 3);
+    assert_eq!(sim.app.tab().largest(false, &sim.app.sizes), 3);
+
+    sim.app.navigate(Place::Bin, true);
+    let start = Instant::now();
+    while sim.app.tab().loading.is_some() && start.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(10));
+        sim.step(vec![]);
+    }
+    assert!(sim.app.tab().loading.is_none() && sim.app.tab().error.is_none());
+    assert_eq!(sim.app.tab().entries.len(), sim.app.bin.len());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn overlays_preview_and_undo() {
     shell::init_com();
     let root = std::env::temp_dir().join(format!("lx-over-{}", std::process::id()));

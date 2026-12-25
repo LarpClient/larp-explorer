@@ -73,6 +73,10 @@ pub fn display_name(path: &Path) -> String {
 }
 
 pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
+    if let Some(out) = fast_dir(dir) {
+        return Ok(out);
+    }
+    // zwykły odczyt: daje też dokładny powód błędu (brak dostępu, brak folderu)
     let mut out = Vec::new();
     for item in std::fs::read_dir(dir)?.flatten() {
         let Ok(mut meta) = item.metadata() else { continue };
@@ -85,6 +89,56 @@ pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
         out.push(Entry::new(item.path(), item.file_name().to_string_lossy().into_owned(), &meta));
     }
     Ok(out)
+}
+
+/// To samo co niżej, ale paczkami po 64 KB: przy dużych folderach wyraźnie szybciej.
+fn fast_dir(dir: &Path) -> Option<Vec<Entry>> {
+    use std::os::windows::ffi::OsStringExt;
+    // "C:" bez ukośnika to dla Windowsa co innego; zostawiamy to bibliotece
+    if !dir.has_root() {
+        return None;
+    }
+    let time = |ticks: u64| {
+        let since = ticks.checked_sub(116_444_736_000_000_000)?;
+        SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(since.checked_mul(100)?))
+    };
+    let mut out = Vec::new();
+    let mut links = Vec::new();
+    let outcome = crate::scan::each(dir, &mut crate::scan::Buffer::new(), |item| {
+        let name = std::ffi::OsString::from_wide(item.name);
+        let path = dir.join(&name);
+        let folder = item.attributes & 0x10 != 0;
+        // punkty ponownej analizy (skróty do folderów, pliki z chmury) sprawdzamy osobno
+        if item.attributes & 0x400 != 0 {
+            links.push(out.len());
+        }
+        out.push(
+            Entry {
+                hidden: item.attributes & 0x6 != 0,
+                dir: folder,
+                size: if folder { 0 } else { item.size },
+                modified: time(item.modified),
+                created: time(item.created),
+                name: name.into_string().unwrap_or_else(|n| n.to_string_lossy().into_owned()),
+                path,
+                when: Default::default(),
+                kind: String::new(),
+            }
+            .finish(),
+        );
+    });
+    if !matches!(outcome, crate::scan::Outcome::Done) {
+        return None;
+    }
+    // skróty do folderów (junction/symlink) mają działać jak foldery
+    for i in links {
+        let e = &out[i];
+        if let Some(target) = Entry::from_path(e.path.clone()) {
+            let name = e.name.clone();
+            out[i] = Entry { name, ..target }.finish();
+        }
+    }
+    Some(out)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Debug)]
@@ -139,19 +193,30 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// Foldery zawsze na górze, niezależnie od kierunku.
-pub fn sort(list: &mut [Entry], key: SortKey, ascending: bool, sizes: &HashMap<PathBuf, u64>) {
-    let size = |e: &Entry| if e.dir { sizes.get(&e.path).copied().unwrap_or(0) } else { e.size };
-    list.sort_by(|a, b| {
+pub fn sort(list: &mut Vec<Entry>, key: SortKey, ascending: bool, sizes: &HashMap<PathBuf, u64>) {
+    let order = |a: &Entry, b: &Entry, first: std::cmp::Ordering| {
         b.dir.cmp(&a.dir).then_with(|| {
-            let o = match key {
-                SortKey::Name => std::cmp::Ordering::Equal,
-                SortKey::Modified => a.modified.cmp(&b.modified),
-                SortKey::Size => size(a).cmp(&size(b)),
-                SortKey::Kind => a.kind.cmp(&b.kind),
-            }
-            .then_with(|| natural_cmp(&a.name, &b.name));
+            let o = first.then_with(|| natural_cmp(&a.name, &b.name));
             if ascending { o } else { o.reverse() }
         })
+    };
+    if key == SortKey::Size {
+        // rozmiary folderów szukamy raz na wpis, a nie przy każdym porównaniu
+        let mut sized: Vec<(u64, Entry)> = std::mem::take(list)
+            .into_iter()
+            .map(|e| (if e.dir { sizes.get(&e.path).copied().unwrap_or(0) } else { e.size }, e))
+            .collect();
+        sized.sort_by(|a, b| order(&a.1, &b.1, a.0.cmp(&b.0)));
+        list.extend(sized.into_iter().map(|s| s.1));
+        return;
+    }
+    list.sort_by(|a, b| {
+        let first = match key {
+            SortKey::Modified => a.modified.cmp(&b.modified),
+            SortKey::Kind => a.kind.cmp(&b.kind),
+            _ => std::cmp::Ordering::Equal,
+        };
+        order(a, b, first)
     });
 }
 
@@ -213,15 +278,15 @@ pub fn format_size(bytes: u64) -> String {
 /// Czas lokalny jako (rok, miesiąc, dzień, godzina, minuta).
 fn local(t: SystemTime) -> Option<(u16, u16, u16, u16, u16)> {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
-    use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     let since = t.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     let ticks = since.as_nanos() as u64 / 100 + 116_444_736_000_000_000;
-    let utc = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
-    let mut lt = FILETIME::default();
-    let mut s = SYSTEMTIME::default();
+    let file = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut s) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // czas letni z dnia pliku, nie z dzisiaj (tak samo pokazuje Eksplorator)
     unsafe {
-        FileTimeToLocalFileTime(&utc, &mut lt).ok()?;
-        windows::Win32::System::Time::FileTimeToSystemTime(&lt, &mut s).ok()?;
+        FileTimeToSystemTime(&file, &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut s).ok()?;
     }
     Some((s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute))
 }
@@ -379,13 +444,30 @@ impl Pool {
 /// pamięta na dysku, żeby po ponownym otwarciu były widoczne od razu.
 pub struct Sizes {
     pub known: HashMap<PathBuf, u64>,
+    /// rośnie, gdy w `known` coś się zmieni
+    pub rev: u64,
     fresh: HashSet<PathBuf>,
     pending: HashMap<PathBuf, Arc<Node>>,
     pool: Arc<Pool>,
     got: Receiver<(PathBuf, u64)>,
+    /// pamięć podręczna z dysku, jeszcze w drodze
+    loading: Option<Receiver<HashMap<PathBuf, u64>>>,
+    writer: Option<std::thread::JoinHandle<()>>,
     seq: u64,
     dirty: bool,
     saved: Instant,
+}
+
+fn write_cache(known: HashMap<PathBuf, u64>) {
+    let map: HashMap<String, u64> = known.into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v)).collect();
+    let file = cache_file();
+    let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
+    if let Ok(json) = serde_json::to_vec(&map) {
+        let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+        if std::fs::write(&temp, json).is_ok() {
+            let _ = std::fs::rename(temp, file);
+        }
+    }
 }
 
 fn cache_file() -> PathBuf {
@@ -396,6 +478,18 @@ fn cache_file() -> PathBuf {
 impl Sizes {
     pub fn new(ctx: egui::Context) -> Sizes {
         let (done, got) = channel();
+        // kilka megabajtów JSON-a nie może opóźniać pierwszej klatki
+        let (tx, loading) = channel();
+        let painter = ctx.clone();
+        std::thread::spawn(move || {
+            let known: HashMap<PathBuf, u64> = std::fs::read(cache_file())
+                .ok()
+                .and_then(|b| serde_json::from_slice::<HashMap<String, u64>>(&b).ok())
+                .map(|m| m.into_iter().map(|(k, v)| (PathBuf::from(k), v)).collect())
+                .unwrap_or_default();
+            let _ = tx.send(known);
+            painter.request_repaint();
+        });
         let pool = Arc::new(Pool {
             queues: Mutex::new(BTreeMap::new()),
             wake: Condvar::new(),
@@ -410,12 +504,36 @@ impl Sizes {
             let pool = pool.clone();
             std::thread::spawn(move || pool.run());
         }
-        let known: HashMap<PathBuf, u64> = std::fs::read(cache_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice::<HashMap<String, u64>>(&b).ok())
-            .map(|m| m.into_iter().map(|(k, v)| (PathBuf::from(k), v)).collect())
-            .unwrap_or_default();
-        Sizes { known, fresh: Default::default(), pending: Default::default(), pool, got, seq: 0, dirty: false, saved: Instant::now() }
+        Sizes {
+            known: HashMap::new(),
+            rev: 0,
+            fresh: Default::default(),
+            pending: Default::default(),
+            pool,
+            got,
+            loading: Some(loading),
+            writer: None,
+            seq: 0,
+            dirty: false,
+            saved: Instant::now(),
+        }
+    }
+
+    /// Bez wartości z dysku (pomiary i testy liczą od zera).
+    #[cfg(test)]
+    pub fn blank(ctx: egui::Context) -> Sizes {
+        let mut sizes = Sizes::new(ctx);
+        sizes.loading = None;
+        sizes
+    }
+
+    /// Dokłada to, co przyszło z dysku; świeżo policzone wartości zostają.
+    fn take_cache(&mut self, cache: HashMap<PathBuf, u64>) {
+        self.loading = None;
+        for (path, size) in cache {
+            self.known.entry(path).or_insert(size);
+        }
+        self.rev += 1;
     }
 
     /// Prosi o rozmiar. Stara wartość z pamięci podręcznej zostaje widoczna, aż nadejdzie nowa.
@@ -467,6 +585,10 @@ impl Sizes {
 
     pub fn poll(&mut self) -> bool {
         let mut any = false;
+        if let Some(cache) = self.loading.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.take_cache(cache);
+            any = true;
+        }
         while let Ok((path, size)) = self.got.try_recv() {
             self.pending.remove(&path);
             if self.known.len() < 60_000 || self.known.contains_key(&path) {
@@ -476,24 +598,34 @@ impl Sizes {
             self.dirty = true;
             any = true;
         }
+        if any {
+            self.rev += 1;
+        }
         // zapis co kilkanaście sekund, nie przy każdym wyniku
-        if self.dirty && self.saved.elapsed().as_secs() >= 15 {
-            self.save();
+        let free = self.writer.as_ref().is_none_or(|w| w.is_finished());
+        if self.dirty && self.loading.is_none() && free && self.saved.elapsed().as_secs() >= 15 {
+            self.dirty = false;
+            self.saved = Instant::now();
+            // w tle: kilka megabajtów nie może przyciąć okna
+            let known = self.known.clone();
+            self.writer = Some(std::thread::spawn(move || write_cache(known)));
         }
         any
     }
 
-    pub fn save(&mut self) {
-        self.dirty = false;
-        self.saved = Instant::now();
-        let map: HashMap<String, u64> = self.known.iter().map(|(k, v)| (k.to_string_lossy().into_owned(), *v)).collect();
-        let file = cache_file();
-        let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
-        if let Ok(json) = serde_json::to_vec(&map) {
-            let temp = file.with_extension("tmp");
-            if std::fs::write(&temp, json).is_ok() {
-                let _ = std::fs::rename(temp, file);
-            }
+    /// Zapis przed zamknięciem: czeka, aż plik będzie na dysku.
+    pub fn save_now(&mut self) {
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
+        // bez wczytanej pamięci nadpisalibyśmy ją samymi nowymi wynikami
+        if let Some(cache) = self.loading.as_ref().and_then(|rx| rx.recv().ok()) {
+            self.take_cache(cache);
+        }
+        if self.dirty {
+            self.dirty = false;
+            self.saved = Instant::now();
+            write_cache(self.known.clone());
         }
     }
 }
@@ -595,6 +727,28 @@ mod tests {
     }
 
     #[test]
+    fn fast_listing_matches_the_standard_one() {
+        for dir in [std::env::var("SystemRoot").unwrap(), std::env::var("USERPROFILE").unwrap(), "C:\\".into()] {
+            let dir = PathBuf::from(dir);
+            let mut fast = fast_dir(&dir).unwrap();
+            fast.sort_by(|a, b| a.path.cmp(&b.path));
+            let mut slow: Vec<Entry> = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter_map(|i| Entry::from_path(i.path()))
+                .collect();
+            slow.sort_by(|a, b| a.path.cmp(&b.path));
+            // plików, których nie da się otworzyć osobno (np. pagefile.sys), wolna droga nie widzi
+            fast.retain(|e| slow.binary_search_by(|s| s.path.cmp(&e.path)).is_ok());
+            assert_eq!(fast.len(), slow.len(), "{}", dir.display());
+            for (a, b) in fast.iter().zip(&slow) {
+                assert_eq!((&a.name, a.dir, a.hidden, &a.kind), (&b.name, b.dir, b.hidden, &b.kind), "{}", a.path.display());
+            }
+        }
+        assert!(read_dir(Path::new("C:\\nie-ma-takiego-folderu")).is_err());
+    }
+
+    #[test]
     fn folders_first_both_ways() {
         let tmp = std::env::temp_dir().join(format!("lx-sort-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("z")).unwrap();
@@ -622,8 +776,7 @@ mod tests {
                 }
             }
         }
-        let mut sizes = Sizes::new(egui::Context::default());
-        sizes.known.clear();
+        let mut sizes = Sizes::blank(egui::Context::default());
         sizes.want(&tmp);
         let start = Instant::now();
         while !sizes.known.contains_key(&tmp) {
@@ -648,8 +801,7 @@ mod tests {
         let t = Instant::now();
         let serial: u64 = folders.iter().filter_map(|f| dir_size(f, &|| false)).sum();
         let serial_time = t.elapsed();
-        let mut sizes = Sizes::new(egui::Context::default());
-        sizes.known.clear();
+        let mut sizes = Sizes::blank(egui::Context::default());
         let t = Instant::now();
         for f in &folders {
             sizes.want(f);
@@ -683,8 +835,7 @@ mod tests {
         let home = std::env::var("LOCALAPPDATA").unwrap();
         for dir in [home.as_str(), "C:\\Program Files"] {
             for _ in 0..2 {
-                let mut sizes = Sizes::new(egui::Context::default());
-                sizes.known.clear();
+                let mut sizes = Sizes::blank(egui::Context::default());
                 let root = PathBuf::from(dir);
                 let t = Instant::now();
                 sizes.want(&root);

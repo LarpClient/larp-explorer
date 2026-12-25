@@ -67,9 +67,16 @@ fn info(ui: &mut Ui, icon: &str, label: &str, value: &str) {
 
 impl App {
     pub(super) fn preview(&mut self, ui: &mut Ui) {
+        // dane bieżącego folderu czytamy raz, a nie w każdej klatce (na dysku sieciowym to przycina)
+        if let Some(dir) = self.tab().dir()
+            && self.tab().selected.is_empty()
+            && self.here.as_ref().is_none_or(|e| e.path != dir)
+        {
+            self.here = Entry::from_path(dir.to_path_buf());
+        }
         let tab = self.tab();
         let chosen: Option<Entry> = match tab.selected.len() {
-            0 => tab.dir().and_then(|d| Entry::from_path(d.to_path_buf())),
+            0 => tab.dir().and(self.here.clone()),
             1 => tab.selected.iter().next().and_then(|p| tab.entry(p)).cloned(),
             _ => None,
         };

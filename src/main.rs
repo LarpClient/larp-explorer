@@ -25,8 +25,10 @@ mod ui;
 mod update;
 mod window;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -82,9 +84,31 @@ pub struct Tab {
     pub scroll_to_cursor: bool,
     pub dirty: bool,
     /// folder czytany w tle (wolny dysk nie zamraża okna)
-    pub loading: Option<Receiver<std::io::Result<Vec<Entry>>>>,
+    pub loading: Option<Receiver<std::io::Result<Listing>>>,
     pub pick: Option<PathBuf>,
     pub shown_at: Instant,
+    /// rośnie przy każdej zmianie listy
+    rev: u64,
+    cache: RefCell<Cache>,
+}
+
+/// Wynik czytania w tle: wpisy, a w koszu także to, co potrzebne do przywracania.
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    pub bin: Option<Vec<trash::TrashItem>>,
+}
+
+/// To, co widać na karcie, policzone raz, a nie w każdej klatce.
+#[derive(Default)]
+struct Cache {
+    rev: u64,
+    len: usize,
+    hidden: bool,
+    searching: bool,
+    filter: String,
+    rows: Option<Rc<Vec<usize>>>,
+    /// (wersja rozmiarów, największy widoczny element)
+    largest: Option<(u64, u64)>,
 }
 
 impl Tab {
@@ -105,7 +129,14 @@ impl Tab {
             loading: None,
             pick: None,
             shown_at: Instant::now(),
+            rev: 0,
+            cache: Default::default(),
         }
+    }
+
+    /// Lista się zmieniła: policz widoczne od nowa.
+    pub fn touch(&mut self) {
+        self.rev += 1;
     }
 
     pub fn dir(&self) -> Option<&Path> {
@@ -116,28 +147,88 @@ impl Tab {
     }
 
     /// Numery widocznych wpisów (po filtrze).
-    pub fn visible(&self, hidden: bool) -> Vec<usize> {
-        let needle = if self.search.is_some() { String::new() } else { self.filter.to_lowercase() };
-        (0..self.entries.len())
-            .filter(|&i| {
-                let e = &self.entries[i];
-                (hidden || !e.hidden) && (needle.is_empty() || e.name.to_lowercase().contains(&needle))
-            })
-            .collect()
+    pub fn visible(&self, hidden: bool) -> Rc<Vec<usize>> {
+        let searching = self.search.is_some();
+        let mut cache = self.cache.borrow_mut();
+        if let Some(rows) = &cache.rows
+            && cache.rev == self.rev
+            && cache.len == self.entries.len()
+            && cache.hidden == hidden
+            && cache.searching == searching
+            && cache.filter == self.filter
+        {
+            return rows.clone();
+        }
+        let needle = self.needle();
+        let rows: Rc<Vec<usize>> = Rc::new(
+            (0..self.entries.len())
+                .filter(|&i| {
+                    let e = &self.entries[i];
+                    (hidden || !e.hidden) && (needle.is_empty() || e.name.to_lowercase().contains(&needle))
+                })
+                .collect(),
+        );
+        *cache = Cache {
+            rev: self.rev,
+            len: self.entries.len(),
+            hidden,
+            searching,
+            filter: self.filter.clone(),
+            rows: Some(rows.clone()),
+            largest: None,
+        };
+        rows
+    }
+
+    /// Największy widoczny element: do niego odnoszą się paski przy rozmiarach.
+    pub fn largest(&self, hidden: bool, sizes: &fsx::Sizes) -> u64 {
+        let rows = self.visible(hidden);
+        let mut cache = self.cache.borrow_mut();
+        if let Some((rev, largest)) = cache.largest
+            && rev == sizes.rev
+        {
+            return largest;
+        }
+        let size = |e: &Entry| if e.dir { sizes.known.get(&e.path).copied().unwrap_or(0) } else { e.size };
+        let largest = rows.iter().map(|&i| size(&self.entries[i])).max().unwrap_or(0);
+        cache.largest = Some((sizes.rev, largest));
+        largest
+    }
+
+    fn needle(&self) -> String {
+        if self.search.is_some() { String::new() } else { self.filter.to_lowercase() }
+    }
+
+    /// Zaznaczone wpisy w kolejności listy.
+    pub fn selection(&self) -> Vec<&Entry> {
+        let mut left = self.selected.len();
+        let mut out = Vec::with_capacity(left);
+        // jeden zaznaczony plik to najczęstszy przypadek: bez haszowania wszystkich ścieżek
+        let one = if left == 1 { self.selected.iter().next().map(|p| p.as_os_str()) } else { None };
+        for e in &self.entries {
+            if left == 0 {
+                break;
+            }
+            if one.map_or_else(|| self.selected.contains(&e.path), |p| e.path.as_os_str() == p) {
+                out.push(e);
+                left -= 1;
+            }
+        }
+        out
     }
 
     pub fn picked(&self) -> Vec<PathBuf> {
         // tylko to, co widać: odfiltrowany plik nie może przypadkiem pójść do kosza
-        let needle = if self.search.is_some() { String::new() } else { self.filter.to_lowercase() };
-        self.entries
-            .iter()
-            .filter(|e| self.selected.contains(&e.path) && (needle.is_empty() || e.name.to_lowercase().contains(&needle)))
+        let needle = self.needle();
+        self.selection()
+            .into_iter()
+            .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
             .map(|e| e.path.clone())
             .collect()
     }
 
     pub fn entry(&self, path: &Path) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.path == path)
+        self.entries.iter().find(|e| e.path.as_os_str() == path.as_os_str())
     }
 
     pub fn select_only(&mut self, path: PathBuf) {
@@ -244,6 +335,61 @@ fn pasted_path(text: &str) -> Option<PathBuf> {
 fn settings_file() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| ".".into());
     base.join("LarpExplorer").join("settings.json")
+}
+
+/// Zapis przez plik tymczasowy (przerwany nie zostawia połówki), z zachowaniem
+/// tego, co w międzyczasie zmieniło inne okno programu.
+fn write_settings(file: &Path, base: &str, mine: &str) -> bool {
+    let merged = std::fs::read_to_string(file).ok().and_then(|theirs| merge_settings(base, mine, &theirs));
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&temp, merged.as_deref().unwrap_or(mine)).and_then(|()| std::fs::rename(&temp, file)).is_ok()
+}
+
+/// Pola, których to okno nie ruszało od ostatniego zapisu, bierzemy z pliku.
+fn merge_settings(base: &str, mine: &str, theirs: &str) -> Option<String> {
+    let parse = |s: &str| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(s).ok();
+    let (base, mut mine, theirs) = (parse(base)?, parse(mine)?, parse(theirs)?);
+    for (key, value) in &mut mine {
+        if base.get(key) == Some(value)
+            && let Some(other) = theirs.get(key)
+        {
+            *value = other.clone();
+        }
+    }
+    serde_json::to_string_pretty(&mine).ok()
+}
+
+/// Czytanie folderu (`None` to Kosz) w osobnym wątku.
+fn listing(dir: Option<PathBuf>) -> std::io::Result<Listing> {
+    if let Some(dir) = dir {
+        return Ok(Listing { entries: fsx::read_dir(&dir)?, bin: None });
+    }
+    shell::init_com();
+    let bin = trash::os_limited::list().unwrap_or_default();
+    let entries = bin
+        .iter()
+        .map(|item| {
+            let size = trash::os_limited::metadata(item).ok().and_then(|m| m.size.size());
+            let deleted = std::time::UNIX_EPOCH + Duration::from_secs(item.time_deleted.max(0) as u64);
+            Entry {
+                // ścieżka w koszu jest unikalna, nazwa już niekoniecznie
+                path: PathBuf::from(&item.id),
+                name: item.name.to_string_lossy().into_owned(),
+                dir: size.is_none(),
+                size: size.unwrap_or(0),
+                modified: Some(deleted),
+                created: None,
+                hidden: false,
+                when: Default::default(),
+                kind: String::new(),
+            }
+            .finish()
+        })
+        .collect();
+    Ok(Listing { entries, bin: Some(bin) })
 }
 
 /// Rzeczy zlecone przez widoki, wykonywane po narysowaniu klatki.
@@ -363,6 +509,14 @@ pub struct App {
     restarting: bool,
     /// rozmiar największego widocznego elementu (skala pasków)
     pub largest: u64,
+    /// bieżący folder pokazywany w podglądzie, gdy nic nie jest zaznaczone
+    pub here: Option<Entry>,
+    /// początek pliku w dużym podglądzie
+    pub look_head: Option<(PathBuf, Vec<u8>)>,
+    v_down: bool,
+    paste_seen: bool,
+    /// Ctrl+V przy samych plikach w schowku
+    paste_files: bool,
     drives_rx: Option<Receiver<Vec<shell::Drive>>>,
     egui: egui::Context,
     drives_at: Instant,
@@ -406,10 +560,17 @@ pub struct App {
 impl App {
     fn new(egui: &egui::Context, hwnd: HWND, start: Option<PathBuf>, shot: Option<PathBuf>) -> App {
         theme::install(egui);
-        let settings: Settings = std::fs::read(settings_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let file = settings_file();
+        let read: Option<Settings> = std::fs::read(&file).ok().and_then(|bytes| {
+            let parsed = serde_json::from_slice(&bytes).ok();
+            if parsed.is_none() {
+                // uszkodzonych ustawień nie nadpisujemy bez śladu
+                let _ = std::fs::copy(&file, file.with_extension("bad.json"));
+            }
+            parsed
+        });
+        let saved = read.as_ref().and_then(|s| serde_json::to_string_pretty(s).ok()).unwrap_or_default();
+        let settings = read.unwrap_or_default();
         let mut tabs: Vec<Tab> = settings
             .tabs
             .iter()
@@ -428,7 +589,7 @@ impl App {
         let (changed_tx, changed) = channel();
         let mut app = App {
             settings,
-            saved: String::new(),
+            saved,
             tabs,
             active,
             split: None,
@@ -453,6 +614,11 @@ impl App {
             installing: None,
             restarting: false,
             largest: 0,
+            here: None,
+            look_head: None,
+            v_down: false,
+            paste_seen: false,
+            paste_files: false,
             drives_rx: None,
             egui: egui.clone(),
             drives_at: Instant::now(),
@@ -535,7 +701,7 @@ impl App {
             self.settings.updated_notes = release.notes.clone();
         }
         self.save();
-        self.sizes.save();
+        self.sizes.save_now();
         self.restarting = true;
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe).arg("--updated").spawn();
@@ -556,11 +722,16 @@ impl App {
         self.drives_rx = Some(rx);
     }
 
-    fn apply_listing(&mut self, index: usize, result: std::io::Result<Vec<Entry>>) {
+    fn apply_listing(&mut self, index: usize, result: std::io::Result<Listing>) {
         let tab = &mut self.tabs[index];
         tab.loading = None;
         match result {
-            Ok(entries) => tab.entries = entries,
+            Ok(listing) => {
+                tab.entries = listing.entries;
+                if let Some(bin) = listing.bin {
+                    self.bin = bin;
+                }
+            }
             Err(e) => {
                 tab.entries.clear();
                 tab.error = Some(match e.kind() {
@@ -571,72 +742,56 @@ impl App {
             }
         }
         fsx::sort(&mut tab.entries, self.settings.sort, self.settings.ascending, &self.sizes.known);
+        tab.touch();
+        let pick = tab.pick.take();
+        if tab.selected.is_empty() && pick.is_none() {
+            return;
+        }
         let present: HashSet<&PathBuf> = tab.entries.iter().map(|e| &e.path).collect();
         tab.selected.retain(|p| present.contains(p));
-        if let Some(pick) = tab.pick.take().filter(|p| present.contains(p)) {
+        if let Some(pick) = pick.filter(|p| present.contains(p)) {
             tab.select_only(pick);
             tab.scroll_to_cursor = true;
         }
     }
 
     fn load(&mut self, index: usize) {
-        let place = self.tabs[index].place.clone();
         let tab = &mut self.tabs[index];
+        // trwa czytanie: `dirty` zostaje, więc po nim folder wczyta się jeszcze raz
+        if tab.loading.is_some() {
+            return;
+        }
         tab.dirty = false;
-        if tab.loading.is_some() || tab.search.is_some() {
+        if tab.search.is_some() {
             return;
         }
         tab.error = None;
-        match place {
-            Place::Home => tab.entries.clear(),
-            Place::Dir(dir) => {
-                let (tx, rx) = channel();
-                let ctx = self.egui.clone();
-                std::thread::spawn(move || {
-                    let _ = tx.send(fsx::read_dir(&dir));
-                    ctx.request_repaint();
-                });
-                // zwykły folder jest gotowy od razu; wolny dokończy się w tle
-                match rx.recv_timeout(Duration::from_millis(60)) {
-                    Ok(result) => self.apply_listing(index, result),
-                    Err(_) => self.tabs[index].loading = Some(rx),
-                }
+        let dir = match &tab.place {
+            Place::Home => {
+                tab.entries.clear();
+                tab.touch();
                 return;
             }
-            Place::Bin => {
-                self.bin = trash::os_limited::list().unwrap_or_default();
-                tab.entries = self
-                    .bin
-                    .iter()
-                    .map(|item| {
-                        let size = trash::os_limited::metadata(item).ok().and_then(|m| m.size.size());
-                        let deleted = std::time::UNIX_EPOCH + Duration::from_secs(item.time_deleted.max(0) as u64);
-                        Entry {
-                            // ścieżka w koszu jest unikalna, nazwa już niekoniecznie
-                            path: PathBuf::from(&item.id),
-                            name: item.name.to_string_lossy().into_owned(),
-                            dir: size.is_none(),
-                            size: size.unwrap_or(0),
-                            modified: Some(deleted),
-                            created: None,
-                            hidden: false,
-                            when: Default::default(),
-                            kind: String::new(),
-                        }
-                        .finish()
-                    })
-                    .collect();
-            }
+            Place::Bin => None,
+            Place::Dir(dir) => Some(dir.clone()),
+        };
+        let (tx, rx) = channel();
+        let ctx = self.egui.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(listing(dir));
+            ctx.request_repaint();
+        });
+        // zwykły folder jest gotowy od razu; wolny dokończy się w tle
+        match rx.recv_timeout(Duration::from_millis(60)) {
+            Ok(result) => self.apply_listing(index, result),
+            Err(_) => self.tabs[index].loading = Some(rx),
         }
-        let tab = &mut self.tabs[index];
-        fsx::sort(&mut tab.entries, self.settings.sort, self.settings.ascending, &self.sizes.known);
-        let present: HashSet<&PathBuf> = tab.entries.iter().map(|e| &e.path).collect();
-        tab.selected.retain(|p| present.contains(p));
     }
 
     pub fn resort(&mut self) {
         for tab in &mut self.tabs {
             fsx::sort(&mut tab.entries, self.settings.sort, self.settings.ascending, &self.sizes.known);
+            tab.touch();
         }
     }
 
@@ -668,6 +823,7 @@ impl App {
         tab.filter.clear();
         tab.search = None;
         tab.entries.clear();
+        tab.touch();
         tab.loading = None;
         tab.pick = came_from;
         tab.shown_at = Instant::now();
@@ -692,6 +848,19 @@ impl App {
                 self.settings.labels.insert(to, label);
             }
         }
+    }
+
+    /// Jak `job`, ale to, co zrobiła, da się cofnąć przez Ctrl+Z.
+    pub fn job_undoable(&mut self, note: &str, ctx: &egui::Context, work: impl FnOnce() -> (String, Option<undo::Undo>) + Send + 'static) {
+        self.say(note);
+        self.busy += 1;
+        let (done, ctx) = (self.op_done.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            shell::init_com();
+            let (note, undo) = work();
+            let _ = done.send(undo::Done { error: None, undo, note: Some(note) });
+            ctx.request_repaint();
+        });
     }
 
     /// Długa robota w tle; na koniec mówi, co wyszło.
@@ -763,6 +932,8 @@ impl App {
                 self.sizes.forget();
                 self.texts.clear();
                 self.dimensions.clear();
+                self.here = None;
+                self.look_head = None;
                 self.thumbs.clear();
                 self.refresh_drives();
                 self.tabs.iter_mut().for_each(|t| t.dirty = true);
@@ -914,7 +1085,7 @@ impl App {
                 self.tabs.iter_mut().for_each(|t| t.dirty = true);
             }
             Action::Rename if picked.len() > 1 && !in_bin => {
-                self.overlay = Some(ui::Overlay::Rename { files: picked, pattern: "plik {n}".into(), start: 1 });
+                self.overlay = Some(ui::Overlay::Rename { files: picked, pattern: "plik {n}".into(), start: 1, plan: None });
             }
             Action::Rename => {
                 if let Some(e) = self.tab().cursor.as_deref().and_then(|c| self.tab().entry(c)).filter(|_| !in_bin) {
@@ -1150,6 +1321,8 @@ impl App {
             self.stale.remove(&dir);
             self.texts.retain(|p, _| p.parent() != Some(dir.as_path()));
             self.dimensions.retain(|p, _| p.parent() != Some(dir.as_path()));
+            self.here = None;
+            self.look_head = None;
             self.thumbs.drop_in(&dir);
             self.sizes.invalidate(&dir);
             for tab in &mut self.tabs {
@@ -1169,7 +1342,11 @@ impl App {
         }
         for tab in &mut self.tabs {
             if let Some(search) = &tab.search {
+                let before = tab.entries.len();
                 tab.entries.extend(search.results.try_iter().take(500));
+                if tab.entries.len() != before {
+                    tab.touch();
+                }
             }
         }
         if self.sizes.poll() && self.settings.sort == SortKey::Size {
@@ -1195,11 +1372,37 @@ impl App {
             return;
         }
         tab.entries.clear();
+        tab.touch();
         tab.selected.clear();
+        // spóźniona lista folderu nie może przykryć wyników
+        tab.loading = None;
+        tab.error = None;
         tab.search = Some(fsx::Search::start(dir, tab.filter.trim().to_string(), hidden, ctx.clone()));
     }
 
+    /// Ctrl+V: egui połyka samo naciśnięcie, a gdy w schowku są tylko pliki,
+    /// nie daje w zamian nic. Zostaje samo puszczenie klawisza.
+    fn track_paste(&mut self, events: &[egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::Key { key: Key::V, pressed: true, .. } => self.v_down = true,
+                egui::Event::Key { key: Key::V, pressed: false, .. } => {
+                    self.paste_files |= !self.v_down && !self.paste_seen;
+                    self.v_down = false;
+                    self.paste_seen = false;
+                }
+                egui::Event::Paste(_) => self.paste_seen = true,
+                // to było Shift+Insert, nie Ctrl+V
+                egui::Event::Key { key: Key::Insert, pressed: false, .. } => self.paste_seen = false,
+                egui::Event::WindowFocused(false) => self.v_down = false,
+                _ => {}
+            }
+        }
+    }
+
     fn keys(&mut self, ctx: &egui::Context) {
+        // zużyte zawsze, żeby wklejenie nie wyskoczyło później
+        let paste_files = std::mem::take(&mut self.paste_files);
         // boczne przyciski myszy (i klawisze "Wstecz/Dalej" z klawiatur multimedialnych)
         if self.dialog.is_none() {
             let (back, forward) = ctx.input(|i| {
@@ -1256,13 +1459,15 @@ impl App {
         if hit(ctrl, Key::Z) {
             self.actions.push(Action::Undo);
         }
-        if hit(Modifiers::NONE, Key::Space) && self.tab().cursor.is_some() {
+        // w środku pisania nazwy spacja jest literą, nie podglądem
+        let typing = !self.typed.0.is_empty() && self.typed.1.elapsed() <= Duration::from_millis(800);
+        if !typing && self.tab().cursor.is_some() && hit(Modifiers::NONE, Key::Space) {
+            self.typed.0.clear();
             self.overlay = Some(ui::Overlay::Look);
             return;
         }
         if hit(ctrl_shift, Key::H) {
-            let tab = self.tab();
-            let all_hidden = tab.entries.iter().filter(|e| tab.selected.contains(&e.path)).all(|e| e.hidden);
+            let all_hidden = self.tab().selection().iter().all(|e| e.hidden);
             self.actions.push(Action::SetHidden(!all_hidden));
         }
         if hit(ctrl_shift, Key::N) {
@@ -1341,10 +1546,14 @@ impl App {
         }
 
         // egui zamienia Ctrl+C/X/V na osobne zdarzenia
-        let events = ctx.input(|i| i.events.clone());
+        let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
         for event in &events {
             match event {
                 egui::Event::Copy => self.actions.push(Action::Copy),
+                // na Windowsie egui robi z Shift+Delete "wytnij", a to ma kasować na zawsze
+                egui::Event::Cut if modifiers.shift && !modifiers.command => {
+                    self.actions.push(Action::Delete { forever: true })
+                }
                 egui::Event::Cut => self.actions.push(Action::Cut),
                 egui::Event::Paste(text) => match pasted_path(text) {
                     Some(path) if !shell::clipboard_has_files() => {
@@ -1359,23 +1568,11 @@ impl App {
                 _ => {}
             }
         }
-        // przy samych plikach w schowku egui nie wyśle zdarzenia Paste
-        let pasted_text = events.iter().any(|e| matches!(e, egui::Event::Paste(_)));
-        let ctrl_v_released = events.iter().any(|e| {
-            matches!(e, egui::Event::Key { key: Key::V, pressed: false, modifiers, .. } if modifiers.command)
-        });
-        if ctrl_v_released && !pasted_text && shell::clipboard_has_files() {
+        if paste_files && shell::clipboard_has_files() {
             self.actions.push(Action::Paste);
         }
 
         // strzałki
-        let hidden = self.settings.hidden;
-        let tab = &mut self.tabs[self.active];
-        let visible = tab.visible(hidden);
-        if visible.is_empty() {
-            return;
-        }
-        let at = tab.cursor.as_ref().and_then(|c| visible.iter().position(|&i| &tab.entries[i].path == c));
         let (step, shift) = ctx.input_mut(|i| {
             let shift = i.modifiers.shift;
             let mut step = None;
@@ -1386,6 +1583,17 @@ impl App {
             }
             (step, shift)
         });
+        // bez strzałek i liter nie ma po co przeglądać listy (to się dzieje w każdej klatce)
+        if step.is_none() && !events.iter().any(|e| matches!(e, egui::Event::Text(_))) {
+            return;
+        }
+        let hidden = self.settings.hidden;
+        let tab = &mut self.tabs[self.active];
+        let visible = tab.visible(hidden);
+        if visible.is_empty() {
+            return;
+        }
+        let at = tab.cursor.as_ref().and_then(|c| visible.iter().position(|&i| &tab.entries[i].path == c));
         let mut target = step.map(|d: isize| {
             let from = at.map_or(if d > 0 { -1 } else { visible.len() as isize }, |a| a as isize);
             (from + d).clamp(0, visible.len() as isize - 1) as usize
@@ -1459,12 +1667,8 @@ impl App {
             .map(|(_, t)| t.place.save())
             .collect();
         let Ok(json) = serde_json::to_string_pretty(&self.settings) else { return };
-        if json != self.saved && self.shot.is_none() {
-            let file = settings_file();
-            let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
-            if std::fs::write(file, &json).is_ok() {
-                self.saved = json;
-            }
+        if json != self.saved && self.shot.is_none() && write_settings(&settings_file(), &self.saved, &json) {
+            self.saved = json;
         }
     }
 
@@ -1569,6 +1773,7 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.track_paste(&raw.events);
         if std::mem::take(&mut self.released) {
             raw.events.push(egui::Event::PointerButton {
                 pos: egui::pos2(-1.0, -1.0),
@@ -1585,7 +1790,8 @@ impl eframe::App for App {
         self.frame(root);
         window::resize_edges(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
-            self.sizes.save();
+            self.sizes.save_now();
+            self.save();
             if self.settings.resident && self.ipc.is_some() && !self.restarting {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 unsafe {
@@ -1593,7 +1799,6 @@ impl eframe::App for App {
                 }
                 self.thumbs.forget();
                 self.texts.clear();
-                self.save();
             }
         }
         if !ctx.input(|i| i.pointer.any_down()) {

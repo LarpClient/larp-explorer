@@ -44,9 +44,27 @@ fn wide(dir: &Path) -> Vec<u16> {
     out
 }
 
-/// Suma rozmiarów plików w folderze; podfoldery trafiają do `children`.
-/// `None`, gdy ten system plików nie obsługuje szybkiego odczytu.
-pub fn folder(dir: &Path, buffer: &mut Buffer, children: &mut Vec<PathBuf>) -> Option<u64> {
+/// Jeden wpis prosto z bufora Windowsa; czasy jako FILETIME.
+pub struct Item<'a> {
+    pub name: &'a [u16],
+    pub attributes: u32,
+    /// dowiązanie albo junction: wskazuje gdzie indziej (pliki z chmury już nie)
+    pub link: bool,
+    pub size: u64,
+    pub created: u64,
+    pub modified: u64,
+}
+
+pub enum Outcome {
+    Done,
+    /// nie ma dostępu albo folderu
+    Closed,
+    /// ten system plików nie obsługuje szybkiego odczytu (nic nie podano)
+    Unsupported,
+}
+
+/// Przegląda folder paczkami po 64 KB, bez "." i "..".
+pub fn each(dir: &Path, buffer: &mut Buffer, mut found: impl FnMut(Item)) -> Outcome {
     let name = wide(dir);
     let handle = unsafe {
         CreateFileW(
@@ -59,10 +77,8 @@ pub fn folder(dir: &Path, buffer: &mut Buffer, children: &mut Vec<PathBuf>) -> O
             None,
         )
     };
-    // brak dostępu: zwykły odczyt też by się nie udał
-    let Ok(handle) = handle else { return Some(0) };
+    let Ok(handle) = handle else { return Outcome::Closed };
     let handle = Handle(handle);
-    let mut total = 0u64;
     let mut first = true;
     loop {
         let size = (buffer.0.len() * 8) as u32;
@@ -70,10 +86,8 @@ pub fn folder(dir: &Path, buffer: &mut Buffer, children: &mut Vec<PathBuf>) -> O
             GetFileInformationByHandleEx(handle.0, FileFullDirectoryInfo, buffer.0.as_mut_ptr().cast(), size)
         };
         if let Err(error) = read {
-            if error.code() == ERROR_NO_MORE_FILES.to_hresult() {
-                return Some(total);
-            }
-            return if first { None } else { Some(total) };
+            let end = error.code() == ERROR_NO_MORE_FILES.to_hresult();
+            return if end || !first { Outcome::Done } else { Outcome::Unsupported };
         }
         first = false;
         let mut at = buffer.0.as_ptr().cast::<u8>();
@@ -81,22 +95,18 @@ pub fn folder(dir: &Path, buffer: &mut Buffer, children: &mut Vec<PathBuf>) -> O
             // wpisy w buforze są wyrównane do 8 bajtów i wskazują na następny
             let info = unsafe { &*at.cast::<FILE_FULL_DIR_INFO>() };
             let attributes = info.FileAttributes;
-            // dowiązania i junctiony wskazują gdzie indziej (pliki z chmury już nie)
-            let link = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 && info.EaSize & 0x2000_0000 != 0;
-            if !link {
-                if attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
-                    let letters = unsafe {
-                        std::slice::from_raw_parts(
-                            std::ptr::addr_of!(info.FileName).cast::<u16>(),
-                            info.FileNameLength as usize / 2,
-                        )
-                    };
-                    if letters != [46] && letters != [46, 46] {
-                        children.push(dir.join(OsString::from_wide(letters)));
-                    }
-                } else {
-                    total += info.EndOfFile as u64;
-                }
+            let letters = unsafe {
+                std::slice::from_raw_parts(std::ptr::addr_of!(info.FileName).cast::<u16>(), info.FileNameLength as usize / 2)
+            };
+            if letters != [46] && letters != [46, 46] {
+                found(Item {
+                    name: letters,
+                    attributes,
+                    link: attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 && info.EaSize & 0x2000_0000 != 0,
+                    size: info.EndOfFile as u64,
+                    created: info.CreationTime as u64,
+                    modified: info.LastWriteTime as u64,
+                });
             }
             if info.NextEntryOffset == 0 {
                 break;
@@ -104,4 +114,20 @@ pub fn folder(dir: &Path, buffer: &mut Buffer, children: &mut Vec<PathBuf>) -> O
             at = unsafe { at.add(info.NextEntryOffset as usize) };
         }
     }
+}
+
+/// Suma rozmiarów plików w folderze; podfoldery trafiają do `children`.
+/// `None`, gdy ten system plików nie obsługuje szybkiego odczytu.
+pub fn folder(dir: &Path, buffer: &mut Buffer, children: &mut Vec<PathBuf>) -> Option<u64> {
+    let mut total = 0;
+    let outcome = each(dir, buffer, |item| {
+        if item.link {
+        } else if item.attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
+            children.push(dir.join(OsString::from_wide(item.name)));
+        } else {
+            total += item.size;
+        }
+    });
+    // brak dostępu to zero: zwykły odczyt też by się nie udał
+    (!matches!(outcome, Outcome::Unsupported)).then_some(total)
 }
