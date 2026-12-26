@@ -595,6 +595,17 @@ fn thumbnail(path: &Path, px: i32) -> Option<egui::ColorImage> {
                 GetDIBits(dc, bitmap, 0, h as u32, Some(pixels.as_mut_ptr() as _), &mut header, DIB_RGB_COLORS);
             ReleaseDC(None, dc);
             if lines == h {
+                // z pamięci Windows potrafi oddać dużo większy obraz, niż prosiliśmy
+                let limit = (px as u32) * 3 / 2;
+                let (mut w, mut h) = (w as u32, h as u32);
+                if w.max(h) > limit
+                    && let Some(full) = image::RgbaImage::from_raw(w, h, std::mem::take(&mut pixels))
+                {
+                    let small = |side: u32| (side * limit / full.width().max(full.height())).max(1);
+                    let image = image::imageops::thumbnail(&full, small(w), small(h));
+                    (w, h) = image.dimensions();
+                    pixels = image.into_raw();
+                }
                 let opaque = pixels.chunks_exact(4).all(|p| p[3] == 0);
                 let rgba: Vec<egui::Color32> = pixels
                     .chunks_exact(4)
@@ -612,8 +623,36 @@ type Key = (PathBuf, i32);
 
 type Waiting = std::sync::Arc<(std::sync::Mutex<Vec<Key>>, std::sync::Condvar)>;
 
+/// Tyle pamięci mogą zająć miniatury; najdawniej oglądane wylatują pierwsze.
+const THUMBS_LIMIT: usize = 48 << 20;
+
+struct Thumb {
+    texture: Option<egui::TextureHandle>,
+    /// numer przebiegu, w którym ostatnio o nią poproszono
+    used: u64,
+}
+
+/// Które miniatury wyrzucić, żeby zmieścić się w limicie. `items`: (klucz, bajty, ostatnie użycie).
+/// Tych z bieżącej i poprzedniej klatki nie rusza, bo są na ekranie.
+fn over_limit<K>(mut items: Vec<(K, usize, u64)>, limit: usize, now: u64) -> Vec<K> {
+    let mut total: usize = items.iter().map(|i| i.1).sum();
+    if total <= limit {
+        return Vec::new();
+    }
+    items.sort_by_key(|i| i.2);
+    let mut out = Vec::new();
+    for (key, bytes, used) in items {
+        if total <= limit || used + 1 >= now {
+            break;
+        }
+        total -= bytes;
+        out.push(key);
+    }
+    out
+}
+
 pub struct Thumbs {
-    cache: std::collections::HashMap<Key, Option<egui::TextureHandle>>,
+    cache: std::collections::HashMap<Key, Thumb>,
     ask: Waiting,
     got: Receiver<(Key, Option<egui::ColorImage>)>,
 }
@@ -649,19 +688,39 @@ impl Thumbs {
     }
 
     pub fn get(&mut self, ctx: &egui::Context, path: &Path, px: i32) -> Option<egui::TextureHandle> {
+        let now = ctx.cumulative_pass_nr();
+        let mut added = false;
         while let Ok((key, image)) = self.got.try_recv() {
             let texture = image.map(|i| ctx.load_texture("thumb", i, egui::TextureOptions::LINEAR));
-            self.cache.insert(key, texture);
+            self.cache.insert(key, Thumb { texture, used: now });
+            added = true;
+        }
+        if added {
+            self.trim(now);
         }
         let key = (path.to_path_buf(), px);
-        match self.cache.get(&key) {
-            Some(t) => t.clone(),
+        match self.cache.get_mut(&key) {
+            Some(thumb) => {
+                thumb.used = now;
+                thumb.texture.clone()
+            }
             None => {
-                self.cache.insert(key.clone(), None);
+                self.cache.insert(key.clone(), Thumb { texture: None, used: now });
                 self.ask.0.lock().unwrap().push(key);
                 self.ask.1.notify_one();
                 None
             }
+        }
+    }
+
+    fn trim(&mut self, now: u64) {
+        let items = self
+            .cache
+            .iter()
+            .filter_map(|(key, t)| Some((key, t.texture.as_ref()?.byte_size(), t.used)))
+            .collect();
+        for key in over_limit(items, THUMBS_LIMIT, now).into_iter().cloned().collect::<Vec<_>>() {
+            self.cache.remove(&key);
         }
     }
 
@@ -769,6 +828,17 @@ pub fn free_name(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         n += 1;
     }
     path
+}
+
+#[cfg(test)]
+mod thumb_limit {
+    #[test]
+    fn oldest_go_first_and_visible_stay() {
+        let items = || vec![("stara", 40, 1), ("srednia", 40, 5), ("na ekranie", 40, 9)];
+        assert!(super::over_limit(items(), 120, 10).is_empty());
+        assert_eq!(super::over_limit(items(), 90, 10), ["stara"]);
+        assert_eq!(super::over_limit(items(), 10, 10), ["stara", "srednia"]);
+    }
 }
 
 #[cfg(test)]

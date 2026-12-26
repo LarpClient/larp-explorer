@@ -443,7 +443,8 @@ impl Pool {
 /// Liczy rozmiary folderów w tle na wszystkich rdzeniach naraz, a wyniki
 /// pamięta na dysku, żeby po ponownym otwarciu były widoczne od razu.
 pub struct Sizes {
-    pub known: HashMap<PathBuf, u64>,
+    /// `Arc`, żeby zapis w tle nie potrzebował kopii całej mapy
+    pub known: Arc<HashMap<PathBuf, u64>>,
     /// rośnie, gdy w `known` coś się zmieni
     pub rev: u64,
     fresh: HashSet<PathBuf>,
@@ -458,15 +459,26 @@ pub struct Sizes {
     saved: Instant,
 }
 
-fn write_cache(known: HashMap<PathBuf, u64>) {
-    let map: HashMap<String, u64> = known.into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v)).collect();
+fn write_cache(known: &HashMap<PathBuf, u64>) {
     let file = cache_file();
     let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
-    if let Ok(json) = serde_json::to_vec(&map) {
-        let temp = file.with_extension(format!("{}.tmp", std::process::id()));
-        if std::fs::write(&temp, json).is_ok() {
-            let _ = std::fs::rename(temp, file);
+    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    // prosto do pliku, bez budowania całego JSON-a w pamięci
+    let write = || -> std::io::Result<()> {
+        use serde::ser::{SerializeMap, Serializer};
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&temp)?);
+        let mut json = serde_json::Serializer::new(&mut out);
+        let mut map = json.serialize_map(Some(known.len()))?;
+        for (path, size) in known {
+            map.serialize_entry(&path.to_string_lossy(), size)?;
         }
+        map.end()?;
+        std::io::Write::flush(&mut out)
+    };
+    if write().is_ok() {
+        let _ = std::fs::rename(&temp, file);
+    } else {
+        let _ = std::fs::remove_file(&temp);
     }
 }
 
@@ -484,8 +496,7 @@ impl Sizes {
         std::thread::spawn(move || {
             let known: HashMap<PathBuf, u64> = std::fs::read(cache_file())
                 .ok()
-                .and_then(|b| serde_json::from_slice::<HashMap<String, u64>>(&b).ok())
-                .map(|m| m.into_iter().map(|(k, v)| (PathBuf::from(k), v)).collect())
+                .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_default();
             let _ = tx.send(known);
             painter.request_repaint();
@@ -505,7 +516,7 @@ impl Sizes {
             std::thread::spawn(move || pool.run());
         }
         Sizes {
-            known: HashMap::new(),
+            known: Default::default(),
             rev: 0,
             fresh: Default::default(),
             pending: Default::default(),
@@ -530,9 +541,9 @@ impl Sizes {
     /// Dokłada to, co przyszło z dysku; świeżo policzone wartości zostają.
     fn take_cache(&mut self, cache: HashMap<PathBuf, u64>) {
         self.loading = None;
-        for (path, size) in cache {
-            self.known.entry(path).or_insert(size);
-        }
+        let mut cache = cache;
+        cache.extend(self.known.iter().map(|(path, size)| (path.clone(), *size)));
+        self.known = Arc::new(cache);
         self.rev += 1;
     }
 
@@ -592,7 +603,7 @@ impl Sizes {
         while let Ok((path, size)) = self.got.try_recv() {
             self.pending.remove(&path);
             if self.known.len() < 60_000 || self.known.contains_key(&path) {
-                self.known.insert(path.clone(), size);
+                Arc::make_mut(&mut self.known).insert(path.clone(), size);
             }
             self.fresh.insert(path);
             self.dirty = true;
@@ -608,7 +619,7 @@ impl Sizes {
             self.saved = Instant::now();
             // w tle: kilka megabajtów nie może przyciąć okna
             let known = self.known.clone();
-            self.writer = Some(std::thread::spawn(move || write_cache(known)));
+            self.writer = Some(std::thread::spawn(move || write_cache(&known)));
         }
         any
     }
@@ -625,7 +636,7 @@ impl Sizes {
         if self.dirty {
             self.dirty = false;
             self.saved = Instant::now();
-            write_cache(self.known.clone());
+            write_cache(&self.known);
         }
     }
 }

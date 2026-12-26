@@ -1,5 +1,9 @@
 # Zmiany
 
+## 0.5.1
+- Przeglądanie zdjęć zużywa nawet 3 razy mniej RAM-u: miniatury i duże podglądy mają limit pamięci
+- Zapis rozmiarów folderów nie robi już kopii całej listy w pamięci
+
 ## 0.5.0
 - "Kto to blokuje?": pokazuje programy trzymające plik lub folder i pozwala je zamknąć; wyskakuje samo, gdy czegoś nie da się usunąć
 - Edycja plików tekstowych w panelu podglądu (F4), z kolorami składni
