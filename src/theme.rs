@@ -294,35 +294,73 @@ pub fn file_color(ext: &str) -> (Color32, &'static str) {
     }
 }
 
-/// Jasna kartka z zagiętym rogiem i paskiem w kolorze typu.
+/// Która ikona dla rozszerzenia (pliki w `assets/ikony`, zaprojektowane w Figmie).
+fn art(ext: &str) -> &'static str {
+    match ext {
+        "zip" | "rar" | "7z" | "gz" | "tar" | "xz" | "zst" => "archive",
+        "jar" | "class" => "jar",
+        "exe" | "msi" | "appx" | "msix" => "app",
+        "bat" | "cmd" | "ps1" | "sh" => "script",
+        "pptx" | "ppt" | "odp" => "slides",
+        "docx" | "doc" | "odt" | "rtf" => "word",
+        "xlsx" | "xls" | "csv" | "ods" => "excel",
+        "txt" | "log" | "md" => "text",
+        "pdf" => "pdf",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ico" => "picture",
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "wma" => "music",
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "m4v" => "video",
+        "rs" | "py" | "js" | "ts" | "lua" | "luau" | "java" | "c" | "cpp" | "h" | "cs" | "go" | "html" | "css" => "code",
+        "json" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "xml" => "data",
+        _ => "other",
+    }
+}
+
+fn art_png(name: &str) -> &'static [u8] {
+    match name {
+        "archive" => include_bytes!("../assets/ikony/archive.png"),
+        "jar" => include_bytes!("../assets/ikony/jar.png"),
+        "app" => include_bytes!("../assets/ikony/app.png"),
+        "script" => include_bytes!("../assets/ikony/script.png"),
+        "slides" => include_bytes!("../assets/ikony/slides.png"),
+        "word" => include_bytes!("../assets/ikony/word.png"),
+        "excel" => include_bytes!("../assets/ikony/excel.png"),
+        "text" => include_bytes!("../assets/ikony/text.png"),
+        "pdf" => include_bytes!("../assets/ikony/pdf.png"),
+        "picture" => include_bytes!("../assets/ikony/picture.png"),
+        "music" => include_bytes!("../assets/ikony/music.png"),
+        "video" => include_bytes!("../assets/ikony/video.png"),
+        "code" => include_bytes!("../assets/ikony/code.png"),
+        "data" => include_bytes!("../assets/ikony/data.png"),
+        _ => include_bytes!("../assets/ikony/other.png"),
+    }
+}
+
+/// Ikona wczytana raz; mipmapy, żeby mała w liście nie miała ząbków.
+fn art_texture(ctx: &egui::Context, name: &'static str) -> egui::TextureHandle {
+    let id = egui::Id::NULL.with(("ikona", name));
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let data = eframe::icon_data::from_png_bytes(art_png(name)).unwrap_or_default();
+    let image = egui::ColorImage::from_rgba_unmultiplied([data.width as usize, data.height as usize], &data.rgba);
+    let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+    let texture = ctx.load_texture(name, image, options);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
+
+/// Kolorowa kartka z symbolem typu; duża dostaje też rozszerzenie.
 pub fn file_icon(ui: &Ui, rect: Rect, ext: &str) {
-    let (color, mark) = file_color(ext);
-    let p = ui.painter();
-    let s = rect.width() / 16.0;
-    let page = Rect::from_center_size(rect.center(), vec2(12.5, 15.5) * s);
-    let fold = 4.0 * s;
-    let paper = Color32::from_rgb(244, 245, 249);
-    let outline = vec![
-        page.left_top(),
-        pos2(page.right() - fold, page.top()),
-        pos2(page.right(), page.top() + fold),
-        page.right_bottom(),
-        page.left_bottom(),
-    ];
-    p.add(egui::Shape::convex_polygon(outline, paper, Stroke::new(0.6, Color32::from_black_alpha(50))));
-    let corner = vec![
-        pos2(page.right() - fold, page.top()),
-        pos2(page.right() - fold, page.top() + fold),
-        pos2(page.right(), page.top() + fold),
-    ];
-    p.add(egui::Shape::convex_polygon(corner, Color32::from_rgb(196, 200, 212), Stroke::NONE));
-    // pasek z oznaczeniem typu
-    let band = Rect::from_min_max(pos2(page.left() - 1.0 * s, page.bottom() - 7.2 * s), pos2(page.right() - 1.5 * s, page.bottom() - 1.8 * s));
-    let band_color = Color32::from_rgb((color.r() as f32 * 0.78) as u8, (color.g() as f32 * 0.78) as u8, (color.b() as f32 * 0.78) as u8);
-    p.rect_filled(band, 1.3 * s, band_color);
-    if mark.chars().next().is_some_and(|c| c >= '\u{E000}') {
-        glyph(ui, band.center(), mark, 4.8 * s, Color32::WHITE);
-    } else if !mark.is_empty() {
-        p.text(band.center(), Align2::CENTER_CENTER, mark, bold(5.2 * s), Color32::WHITE);
+    let name = art(ext);
+    let texture = art_texture(ui.ctx(), name);
+    // obrazek ma wokół kartki margines na cień
+    let side = rect.width() * 1.18;
+    let area = Rect::from_center_size(rect.center(), vec2(side, side));
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    ui.painter().image(texture.id(), area, uv, Color32::WHITE);
+    // symbol "PDF" sam jest podpisem
+    if rect.width() >= 40.0 && !ext.is_empty() && ext.len() <= 5 && name != "pdf" {
+        let at = pos2(area.center().x, area.top() + area.height() * 0.85);
+        ui.painter().text(at, Align2::CENTER_CENTER, ext.to_uppercase(), bold(side * 0.11), Color32::WHITE);
     }
 }

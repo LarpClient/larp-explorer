@@ -1,5 +1,8 @@
 # Zmiany
 
+## 0.5.2
+- Nowe ikony typów plików: kolorowe szklane kartki z symbolem (ZIP, JAR, dokumenty, kod, muzyka, wideo i inne)
+
 ## 0.5.1
 - Przeglądanie zdjęć zużywa nawet 3 razy mniej RAM-u: miniatury i duże podglądy mają limit pamięci
 - Zapis rozmiarów folderów nie robi już kopii całej listy w pamięci
