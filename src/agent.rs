@@ -1,5 +1,6 @@
-//! Mały pomocnik w tle (`--agent`): przechwytuje Win+E i otwiera Larp Explorera.
-//! Potrzebny, bo nowsze Windowsy ignorują dla tego skrótu wpisy w rejestrze.
+//! Mały pomocnik w tle (`--agent`): przechwytuje Win+E i nowe okna Eksploratora (`takeover`)
+//! i otwiera zamiast nich Larp Explorera. Potrzebny, bo Windows i inne programy
+//! omijają wpisy w rejestrze.
 //! Sprawdza tylko klawisz E przy wciśniętym Win; niczego nie zapisuje.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -12,12 +13,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG,
-    PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_KEYUP,
+    KillTimer, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_KEYUP,
     WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 use windows::core::w;
 
-use crate::default_app;
+use crate::{default_app, takeover};
 
 const MUTEX: windows::core::PCWSTR = w!("Local\\LarpExplorer-agent");
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -68,6 +69,8 @@ pub fn run() {
         THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
         let Ok(handle) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else { return };
         SetTimer(None, 0, 2000, None);
+        let mut explorer = takeover::Takeover::start();
+        let mut fast = 0;
         let exe = std::env::current_exe().ok();
         let stamp = |p: &Option<std::path::PathBuf>| p.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
         let born = stamp(&exe);
@@ -78,6 +81,22 @@ pub fn run() {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = std::process::Command::new(exe).spawn();
+                }
+            } else if message.message == takeover::WAKE && fast == 0 {
+                fast = SetTimer(None, 0, takeover::TICK_MS, None);
+            } else if message.message == WM_TIMER && message.wParam.0 == fast {
+                for wanted in explorer.tick() {
+                    // pusty klawisz daje prawo wyjścia na wierzch, którego pomocnik w tle nie ma
+                    keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0);
+                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe).arg(wanted).spawn();
+                    }
+                }
+                if !explorer.busy() {
+                    let _ = KillTimer(None, fast);
+                    fast = 0;
                 }
             } else if message.message == WM_TIMER {
                 if !default_app::autostart_enabled() {
@@ -90,6 +109,7 @@ pub fn run() {
                 }
             }
         }
+        drop(explorer);
         let _ = UnhookWindowsHookEx(handle);
         if let Ok(mutex) = mutex {
             let _ = windows::Win32::Foundation::CloseHandle(mutex);

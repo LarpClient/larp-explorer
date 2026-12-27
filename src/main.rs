@@ -23,6 +23,7 @@ mod scan;
 mod fsx;
 mod glass;
 mod shell;
+mod takeover;
 mod theme;
 mod ui;
 mod update;
@@ -93,6 +94,24 @@ pub struct Tab {
     /// rośnie przy każdej zmianie listy
     rev: u64,
     cache: RefCell<Cache>,
+}
+
+/// Co otworzyć dla argumentu z linii poleceń albo od innej kopii: folder, plik (jego folder
+/// z zaznaczeniem), `>element` (zaznacz go, nawet gdy to folder), `:home`, `:bin`.
+pub fn target(asked: &Path) -> Option<(Place, Option<PathBuf>)> {
+    let text = asked.to_str();
+    if let Some(view @ (":home" | ":bin")) = text {
+        return Some((Place::load(view), None));
+    }
+    let (path, select) = match text.and_then(|t| t.strip_prefix('>')) {
+        Some(rest) => (Path::new(rest), true),
+        None => (asked, false),
+    };
+    if !select && path.is_dir() {
+        return Some((Place::Dir(path.into()), None));
+    }
+    let parent = path.parent().filter(|d| d.is_dir())?;
+    Some((Place::Dir(parent.into()), path.exists().then(|| path.into())))
 }
 
 /// Wynik czytania w tle: wpisy, a w koszu także to, co potrzebne do przywracania.
@@ -586,9 +605,11 @@ impl App {
             .map(|s| Place::load(s))
             .map(Tab::new)
             .collect();
-        if let Some(dir) = start {
-            tabs.retain(|t| t.dir() != Some(dir.as_path()));
-            tabs.push(Tab::new(Place::Dir(dir)));
+        if let Some((place, pick)) = start.as_deref().and_then(target) {
+            tabs.retain(|t| t.place != place);
+            let mut tab = Tab::new(place);
+            tab.pick = pick;
+            tabs.push(tab);
         }
         if tabs.is_empty() {
             tabs.push(Tab::new(Place::Home));
@@ -1716,8 +1737,9 @@ impl App {
         if let Some(rx) = &self.ipc {
             // inny proces poprosił o otwarcie folderu (np. dwuklik na pulpicie)
             let asked: Vec<PathBuf> = rx.try_iter().collect();
-            for dir in asked {
-                self.actions.push(Action::NewTab(Place::Dir(dir)));
+            for (place, pick) in asked.iter().filter_map(|a| target(a)) {
+                self.apply(Action::NewTab(place), &ctx);
+                self.tabs[self.active].pick = pick;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
@@ -1956,11 +1978,14 @@ fn main() -> eframe::Result {
     if home {
         args.remove(0);
     }
-    // folder, albo plik (wtedy otwieramy jego folder)
+    // folder, plik do zaznaczenia albo ":home" / ":bin" (patrz `target`)
     let start = args
         .first()
-        .and_then(|a| std::path::absolute(a).ok())
-        .and_then(|p| if p.is_dir() { Some(p) } else { p.parent().filter(|d| d.is_dir()).map(Path::to_path_buf) });
+        .and_then(|a| match a.to_str() {
+            Some(t) if t.starts_with([':', '>']) => Some(PathBuf::from(t)),
+            _ => std::path::absolute(a).ok(),
+        })
+        .filter(|a| target(a).is_some());
     if shot.is_none() && bench.is_none() && !home && !updated && ipc::send(start.as_deref()) {
         return Ok(());
     }

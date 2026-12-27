@@ -81,7 +81,7 @@ pub fn listen(ctx: egui::Context, window: isize) -> Option<Receiver<PathBuf>> {
             let hwnd = HWND(window as *mut _);
             let waiting = unsafe { !IsWindowVisible(hwnd).as_bool() };
             let show = path.as_os_str().is_empty();
-            if (show && waiting) || (!show && path.is_dir()) {
+            if (show && waiting) || (!show && crate::target(&path).is_some()) {
                 let _ = writeln!(reader.get_mut(), "OK");
                 // ukryte okno samo się nie obudzi, więc pokazujemy je stąd
                 unsafe {

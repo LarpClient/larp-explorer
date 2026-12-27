@@ -202,7 +202,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new("Zamiast Eksploratora Windows").font(theme::bold(13.0)));
                     if default_app::is_default() {
-                        ui.label(egui::RichText::new("Włączone: Win+E, foldery z pulpitu i z innych programów otwierają się tutaj. Win+E pilnuje mały pomocnik w tle, startujący z Windowsem.").size(11.5).color(theme::muted()));
+                        ui.label(egui::RichText::new("Włączone: Win+E, foldery z pulpitu i „Pokaż w folderze” z innych programów otwierają się tutaj. Pilnuje tego mały pomocnik w tle, startujący z Windowsem. Shift przy otwieraniu zostawia Eksplorator Windows.").size(11.5).color(theme::muted()));
                         ui.horizontal(|ui| {
                             if ui.button("Przywróć Eksplorator Windows").clicked() {
                                 default_app::disable();
@@ -216,7 +216,7 @@ impl App {
                             }
                         });
                     } else {
-                        ui.label(egui::RichText::new("Win+E oraz foldery z pulpitu i innych programów będą się otwierać tutaj. Ikona Eksploratora na pasku zadań zostaje po staremu.").size(11.5).color(theme::muted()));
+                        ui.label(egui::RichText::new("Win+E, foldery z pulpitu i „Pokaż w folderze” z innych programów będą się otwierać tutaj. Ikona Eksploratora na pasku zadań zostaje po staremu.").size(11.5).color(theme::muted()));
                         if ui.button("Ustaw jako domyślny eksplorator (foldery i Win+E)").clicked() {
                             match default_app::enable() {
                                 Ok(_) => self.say("Gotowe: foldery i Win+E otwierają Larp Explorera"),

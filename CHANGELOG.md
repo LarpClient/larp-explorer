@@ -1,5 +1,9 @@
 # Zmiany
 
+## 0.5.3
+- "Pokaż w folderze" z przeglądarki, Discorda i innych programów otwiera się w Larp Explorerze, z zaznaczonym plikiem
+- Nowe okna Eksploratora Windows są przejmowane (Shift przy otwieraniu zostawia zwykły Eksplorator)
+
 ## 0.5.2
 - Nowe ikony typów plików: kolorowe szklane kartki z symbolem (ZIP, JAR, dokumenty, kod, muzyka, wideo i inne)
 
